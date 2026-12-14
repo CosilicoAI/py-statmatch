@@ -4,13 +4,16 @@
 recorded from commit 094a242 (tag ``imputation-paper-baseline``) by
 ``tests/data/make_legacy_nnd_hotdeck_fixture.py``. Called with
 ``tie_break="first", standardize="if_weighted"``, the current code must give
-the same donor for every recipient and the same distance in nearest-donor
-matching. In constrained matching it must reach the same optimal total
-distance within the same cap. When several assignments share that optimum,
-the one ``linear_sum_assignment`` returns can differ by platform: the fixture
-was recorded on macOS, where the pinned code and this code both reproduce
-all 36 cases, but on Linux CI three constrained cases came back with other
-donors.
+the same donor for every recipient and the same distance.
+
+One group is checked more loosely: constrained matching on discrete data with
+unequal weights. There the matching variables are standardized and the
+assignment cost carries a tiny weight penalty, and on Linux CI all three such
+cases came back with other donors at the same optimal total distance, though
+macOS reproduces them exactly with the pinned code and this code under CI's
+numpy and scipy. The cause is not pinned down; last-bit differences in the
+standardized cost matrix are the likely one. For these cases the test checks
+the optimal total distance and the cap.
 """
 
 import importlib.util
@@ -45,7 +48,10 @@ def test_legacy_settings_reproduce_094a242(case):
     out = nnd_hotdeck(
         rec, don, ["a", "b"], tie_break="first", standardize="if_weighted", **kw
     )
-    if not case["constrained"]:
+    platform_dependent = (
+        case["constrained"] and case["discrete"] and case["weights"] == "unequal"
+    )
+    if not platform_dependent:
         np.testing.assert_array_equal(out["noad.index"], case["donor_index"])
         np.testing.assert_allclose(out["dist.rd"], case["dist"], rtol=1e-12, atol=0)
         return

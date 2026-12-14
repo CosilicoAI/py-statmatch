@@ -73,11 +73,13 @@ check that the distance matches.
 differed from the others. Donation classes with constrained matching are the
 exception: there 0.1.0 ignored the cap `k`. The test
 `tests/test_nnd_hotdeck_legacy.py` checks the reproduction against outputs
-recorded from commit 094a242: the same donors in nearest-donor matching, and
-the same optimal total distance in constrained matching. When several
-assignments reach that optimum, the one SciPy's solver returns can differ by
-platform, so constrained donors from either version can vary between Linux
-and macOS.
+recorded from commit 094a242: the same donor and distance for every
+recipient. In one group, constrained matching on discrete data with unequal
+weights, Linux CI returned other donors at the same optimal total distance,
+while macOS reproduced them exactly, so the test checks that group by total
+distance and the cap. The cause is not pinned down; last-bit differences in
+the standardized cost matrix are the likely one. Constrained donors from
+either version may therefore differ between platforms when weights vary.
 
 ## Statistical Matching Theory
 

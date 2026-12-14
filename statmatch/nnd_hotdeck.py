@@ -112,9 +112,9 @@ def nnd_hotdeck(
     ``tie_break="first", standardize="if_weighted"`` reproduces py-statmatch
     0.1.0 (commit 094a242, tag ``imputation-paper-baseline``) except within
     donation classes, where 0.1.0 ignored the cap ``k`` and standardized each
-    recipient's class separately. Constrained matching reaches the same
-    optimal total distance; where several assignments share it, the donors
-    chosen can differ by platform.
+    recipient's class separately. With unequal weights, constrained matching
+    can pick other donors at the same optimal total distance on another
+    platform, in either version.
     """
     # Validate inputs
     if not all(var in data_rec.columns for var in match_vars):
