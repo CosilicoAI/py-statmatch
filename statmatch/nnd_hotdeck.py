@@ -1,10 +1,17 @@
 """Implementation of NND.hotdeck (Nearest Neighbor Distance Hot Deck) matching."""
 
+import warnings
 from typing import Dict, List, Optional, Union
+
 import numpy as np
 import pandas as pd
-from scipy.spatial.distance import cdist
 from scipy.optimize import linear_sum_assignment
+from scipy.spatial.distance import cdist
+
+from statmatch._random import RandomState, resolve_rng
+
+_TIE_BREAKS = ("random", "first")
+_STANDARDIZE = (True, False, "if_weighted")
 
 
 def nnd_hotdeck(
@@ -20,12 +27,17 @@ def nnd_hotdeck(
     constr_alg: Optional[str] = None,
     rec_weights: Optional[Union[np.ndarray, List[float]]] = None,
     don_weights: Optional[Union[np.ndarray, List[float]]] = None,
+    tie_break: str = "random",
+    standardize: Union[bool, str] = False,
+    random_state: RandomState = None,
 ) -> Dict[str, Union[np.ndarray, pd.DataFrame]]:
     """
     Implement the Nearest Neighbor Distance Hot Deck (NND.hotdeck) method.
 
-    This function finds the nearest neighbor donors for each recipient based on
-    matching variables, optionally within donation classes.
+    Each recipient is matched to the donor at the smallest distance on the
+    matching variables, optionally within donation classes, or, with
+    ``constr_alg``, to the assignment of least total distance in which no
+    donor is used more than ``k`` times.
 
     Parameters
     ----------
@@ -36,36 +48,71 @@ def nnd_hotdeck(
     match_vars : List[str]
         List of variable names to use for matching.
     don_class : Optional[str], default=None
-        Variable name defining donation classes. If specified, matches are
-        constrained within the same class.
+        Variable name defining donation classes. If specified, each class is
+        matched on its own, so recipients only receive donors of their class.
+        With ``constr_alg``, the cap ``k`` holds within each class.
     dist_fun : str, default="euclidean"
-        Distance function to use. Options include: "euclidean", "manhattan",
-        "mahalanobis", "minimax", "cosine", etc.
-    cut_don : Optional[str], default=None
-        Variable name to use for cutting the donor pool (not implemented yet).
+        Distance function: "euclidean", "manhattan", "mahalanobis",
+        "minimax" (or "chebyshev") or "cosine". R's StatMatch defaults to
+        Manhattan.
+    cut_don : None
+        Not implemented in ``nnd_hotdeck``; passing a value raises
+        ``NotImplementedError``. ``rand_hotdeck`` implements donor cuts.
     k : Optional[int], default=None
-        Maximum number of times each donor can be used (for constrained matching).
-    w_don : Optional[Union[np.ndarray, List[float]]], default=None
-        Weights for donor units (legacy parameter, use don_weights).
-    w_rec : Optional[Union[np.ndarray, List[float]]], default=None
-        Weights for recipient units (legacy parameter, use rec_weights).
+        Maximum number of times each donor can be used, for constrained
+        matching. Defaults to 1 when ``constr_alg`` is given. Ignored, with a
+        warning, when ``constr_alg`` is not given.
+    w_don, w_rec : deprecated
+        Former names of ``don_weights`` and ``rec_weights``.
     constr_alg : Optional[str], default=None
-        Algorithm for constrained matching. Options: "lpsolve", "hungarian".
+        Algorithm for constrained matching: "hungarian" or "lpsolve". Both
+        solve the same assignment exactly, with each donor available ``k``
+        times. (R's StatMatch honours ``k`` only with lpSolve; its Hungarian
+        route uses each donor once.)
     rec_weights : Optional[Union[np.ndarray, List[float]]], default=None
-        Survey weights for recipient units. Used for weighted standardization
-        of matching variables and weighted sampling in constrained matching.
+        Survey weights for recipient units. Used only when the matching
+        variables are standardized (see ``standardize``).
     don_weights : Optional[Union[np.ndarray, List[float]]], default=None
-        Survey weights for donor units. Used for weighted standardization
-        of matching variables. In constrained matching with ties, donors
-        with higher weights are preferred.
+        Survey weights for donor units. With ``tie_break="random"``, a donor
+        is drawn among those at the smallest distance with probability
+        proportional to its weight (as R's ``RANDwNND.hotdeck`` does with
+        ``cut.don = "min"`` and ``weight.don``). In constrained matching,
+        higher-weight donors win exact ties. Also used when the matching
+        variables are standardized. The donor at the smallest distance is
+        never passed over for a closer-weighted one: weights only choose
+        among donors at the same distance.
+    tie_break : {"random", "first"}, default="random"
+        How to choose among donors at the same smallest distance
+        (unconstrained matching only). "random" draws one, as R's
+        ``NND.hotdeck`` does, weighted by ``don_weights`` when given.
+        "first" takes the first in donor order, as py-statmatch 0.1.0 did.
+    standardize : {False, True, "if_weighted"}, default=False
+        Whether to standardize the matching variables before computing
+        distances, by their pooled (recipient and donor) means and standard
+        deviations, weighted by ``rec_weights`` and ``don_weights`` when
+        given. ``False`` matches on the variables as given, as R's
+        StatMatch does. ``"if_weighted"`` reproduces py-statmatch 0.1.0,
+        which standardized only when some weight differed from the others.
+    random_state : None, int, np.random.Generator or np.random.RandomState
+        Source of randomness for ``tie_break="random"``. ``None`` uses
+        NumPy's global generator, so ``np.random.seed`` applies.
 
     Returns
     -------
     Dict[str, Union[np.ndarray, pd.DataFrame]]
         Dictionary containing:
-        - 'mtc.ids': DataFrame with recipient and donor IDs
-        - 'noad.index': Array of donor indices for each recipient (0-based)
+        - 'mtc.ids': DataFrame with recipient and donor index labels
+        - 'noad.index': Array of donor positions (0-based) for each recipient
         - 'dist.rd': Array of distances between matched recipients and donors
+        - 'noad': Number of donors at the smallest distance for each
+          recipient (unconstrained matching only, as in R)
+
+    Notes
+    -----
+    ``tie_break="first", standardize="if_weighted"`` reproduces py-statmatch
+    0.1.0 (commit 094a242, tag ``imputation-paper-baseline``) except within
+    donation classes, where 0.1.0 ignored the cap ``k`` and standardized each
+    recipient's class separately.
     """
     # Validate inputs
     if not all(var in data_rec.columns for var in match_vars):
@@ -86,80 +133,74 @@ def nnd_hotdeck(
             f"Donation class variable '{don_class}' not found in donor data"
         )
 
-    # Initialize results
+    if cut_don is not None:
+        raise NotImplementedError(
+            "cut_don is not implemented in nnd_hotdeck; use rand_hotdeck for "
+            "donor cuts."
+        )
+
+    if tie_break not in _TIE_BREAKS:
+        raise ValueError(f"tie_break must be one of {_TIE_BREAKS}, got {tie_break!r}")
+
+    if not (isinstance(standardize, (bool, np.bool_)) or standardize == "if_weighted"):
+        raise ValueError(
+            f"standardize must be one of {_STANDARDIZE}, got {standardize!r}"
+        )
+
+    don_weights = _merge_legacy_weights(don_weights, w_don, "don_weights", "w_don")
+    rec_weights = _merge_legacy_weights(rec_weights, w_rec, "rec_weights", "w_rec")
+
+    constrained = constr_alg is not None
+    if constrained and k is None:
+        k = 1
+    if not constrained and k is not None:
+        warnings.warn(
+            "k is ignored without constr_alg; pass constr_alg to cap donor use.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     n_rec = len(data_rec)
     n_don = len(data_don)
 
-    # Handle survey weights
-    if rec_weights is not None:
-        rec_weights = np.asarray(rec_weights, dtype=float)
-    else:
-        rec_weights = np.ones(n_rec)
+    rec_weights = _weight_vector(rec_weights, n_rec, "rec_weights")
+    don_weights = _weight_vector(don_weights, n_don, "don_weights")
 
-    if don_weights is not None:
-        don_weights = np.asarray(don_weights, dtype=float)
-    else:
-        don_weights = np.ones(n_don)
+    rec_data = data_rec[match_vars].to_numpy(dtype=float)
+    don_data = data_don[match_vars].to_numpy(dtype=float)
+    rec_data, don_data = _fill_missing(rec_data, don_data)
 
-    # Arrays to store results
-    donor_indices = np.zeros(n_rec, dtype=int)
-    distances = np.zeros(n_rec)
-
-    # Handle donation classes
-    if don_class:
-        # Get unique classes
-        rec_classes = data_rec[don_class].values
-        don_classes = data_don[don_class].values
-
-        # Process each recipient maintaining original order
-        for i in range(n_rec):
-            cls = rec_classes[i]
-
-            # Get indices for this class
-            don_mask = don_classes == cls
-
-            if not np.any(don_mask):
-                raise ValueError(f"No donors found for class '{cls}'")
-
-            # Get data for this recipient and donors of same class
-            rec_data_i = data_rec.iloc[[i]][match_vars].values
-            don_data_cls = data_don.loc[don_mask, match_vars].values
-
-            # Get weights for this class
-            rec_weights_i = rec_weights[[i]]
-            don_weights_cls = don_weights[don_mask]
-
-            # Find match for this recipient
-            cls_indices, cls_distances = _find_matches(
-                rec_data_i,
-                don_data_cls,
-                dist_fun,
-                k if k is None else 1,
-                constr_alg,
-                rec_weights_i,
-                don_weights_cls,
-            )
-
-            # Convert local indices to global indices
-            don_idx_global = np.where(don_mask)[0]
-            donor_indices[i] = don_idx_global[cls_indices[0]]
-            distances[i] = cls_distances[0]
-    else:
-        # No donation classes - match all recipients to all donors
-        rec_data = data_rec[match_vars].values
-        don_data = data_don[match_vars].values
-
-        donor_indices, distances = _find_matches(
-            rec_data,
-            don_data,
-            dist_fun,
-            k,
-            constr_alg,
-            rec_weights,
-            don_weights,
+    if _use_standardization(standardize, rec_weights, don_weights):
+        rec_data, don_data = _weighted_standardize(
+            rec_data, don_data, rec_weights, don_weights
         )
 
-    # Create results dictionary
+    rng = resolve_rng(random_state) if tie_break == "random" else None
+
+    donor_indices = np.zeros(n_rec, dtype=int)
+    distances = np.zeros(n_rec)
+    noad = np.zeros(n_rec, dtype=int)
+
+    for rec_idx, don_idx in _blocks(data_rec, data_don, don_class):
+        dist_matrix = _distance_matrix(rec_data[rec_idx], don_data[don_idx], dist_fun)
+        if constrained:
+            if len(rec_idx) > k * len(don_idx):
+                where = "" if don_class is None else " in a donation class"
+                raise ValueError(
+                    f"Not enough donor capacity{where}: {len(rec_idx)} recipients "
+                    f"but {len(don_idx)} donors used at most k={k} times each."
+                )
+            local, local_dist = _constrained_matching(
+                dist_matrix, k, constr_alg, don_weights[don_idx]
+            )
+        else:
+            local, local_dist, local_noad = _nearest(
+                dist_matrix, tie_break, don_weights[don_idx], rng
+            )
+            noad[rec_idx] = local_noad
+        donor_indices[rec_idx] = don_idx[local]
+        distances[rec_idx] = local_dist
+
     mtc_ids = pd.DataFrame(
         {"rec.id": data_rec.index, "don.id": data_don.index[donor_indices]}
     )
@@ -169,8 +210,113 @@ def nnd_hotdeck(
         "noad.index": donor_indices,
         "dist.rd": distances,
     }
+    if not constrained:
+        results["noad"] = noad
 
     return results
+
+
+def _merge_legacy_weights(new, old, new_name, old_name):
+    """Map a deprecated weight argument onto its current name."""
+    if old is None:
+        return new
+    if new is not None:
+        raise ValueError(f"Pass {new_name} or {old_name}, not both.")
+    warnings.warn(
+        f"{old_name} is deprecated; use {new_name}.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return old
+
+
+def _weight_vector(weights, n, name) -> np.ndarray:
+    """Weights as a float vector of length n (ones when not given)."""
+    if weights is None:
+        return np.ones(n)
+    weights = np.asarray(weights, dtype=float)
+    if weights.shape != (n,):
+        raise ValueError(f"{name} has length {weights.size}, expected {n}")
+    return weights
+
+
+def _fill_missing(rec_data, don_data):
+    """Replace missing matching values with pooled column means, with a warning."""
+    if not (np.isnan(rec_data).any() or np.isnan(don_data).any()):
+        return rec_data, don_data
+    warnings.warn(
+        "Missing values in the matching variables were replaced by pooled "
+        "column means. R's StatMatch stops on missing distances instead.",
+        UserWarning,
+        stacklevel=3,
+    )
+    col_means = np.nanmean(np.vstack([rec_data, don_data]), axis=0)
+    rec_data = np.where(np.isnan(rec_data), col_means, rec_data)
+    don_data = np.where(np.isnan(don_data), col_means, don_data)
+    return rec_data, don_data
+
+
+def _use_standardization(standardize, rec_weights, don_weights) -> bool:
+    """Whether to standardize, given the ``standardize`` option."""
+    if isinstance(standardize, str):  # "if_weighted", as in 0.1.0
+        return not np.allclose(rec_weights, rec_weights[0]) or not np.allclose(
+            don_weights, don_weights[0]
+        )
+    return bool(standardize)
+
+
+def _blocks(data_rec, data_don, don_class):
+    """Yield (recipient positions, donor positions) for each matching block."""
+    if not don_class:
+        yield np.arange(len(data_rec)), np.arange(len(data_don))
+        return
+    rec_classes = data_rec[don_class].to_numpy()
+    don_classes = data_don[don_class].to_numpy()
+    for cls in pd.unique(rec_classes):
+        rec_idx = np.flatnonzero(rec_classes == cls)
+        don_idx = np.flatnonzero(don_classes == cls)
+        if don_idx.size == 0:
+            raise ValueError(f"No donors found for class '{cls}'")
+        yield rec_idx, don_idx
+
+
+def _distance_matrix(rec_data, don_data, dist_fun) -> np.ndarray:
+    """Distances between every recipient (rows) and donor (columns)."""
+    name = dist_fun.lower()
+    if name == "manhattan":
+        return cdist(rec_data, don_data, metric="cityblock")
+    if name in ("euclidean", "chebyshev", "cosine"):
+        return cdist(rec_data, don_data, metric=name)
+    if name == "minimax":
+        return cdist(rec_data, don_data, metric="chebyshev")
+    if name == "mahalanobis":
+        combined_data = np.vstack([rec_data, don_data])
+        cov_matrix = np.atleast_2d(np.cov(combined_data.T))
+        # Add small value to diagonal for numerical stability
+        cov_matrix += np.eye(cov_matrix.shape[0]) * 1e-6
+        inv_cov = np.linalg.inv(cov_matrix)
+        return cdist(rec_data, don_data, metric="mahalanobis", VI=inv_cov)
+    # Default to Euclidean
+    return cdist(rec_data, don_data, metric="euclidean")
+
+
+def _nearest(dist_matrix, tie_break, don_weights, rng):
+    """Nearest donor per recipient, breaking ties as ``tie_break`` says."""
+    n_rec = dist_matrix.shape[0]
+    donor_indices = np.argmin(dist_matrix, axis=1)
+    min_dist = dist_matrix[np.arange(n_rec), donor_indices]
+    is_min = dist_matrix == min_dist[:, None]
+    noad = is_min.sum(axis=1)
+
+    if tie_break == "random":
+        for i in np.flatnonzero(noad > 1):
+            tied = np.flatnonzero(is_min[i])
+            w = don_weights[tied]
+            p = w / w.sum() if w.sum() > 0 else None
+            donor_indices[i] = rng.choice(tied, p=p)
+
+    distances = dist_matrix[np.arange(n_rec), donor_indices]
+    return donor_indices, distances, noad
 
 
 def _find_matches(
@@ -183,98 +329,23 @@ def _find_matches(
     don_weights: Optional[np.ndarray] = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Find nearest neighbor matches between recipients and donors.
+    Find matches as py-statmatch 0.1.0 did (first donor among ties).
 
-    Parameters
-    ----------
-    rec_data : np.ndarray
-        Recipient data matrix (n_rec x n_vars).
-    don_data : np.ndarray
-        Donor data matrix (n_don x n_vars).
-    dist_fun : str
-        Distance function name.
-    k : Optional[int]
-        Maximum times each donor can be used.
-    constr_alg : Optional[str]
-        Constrained matching algorithm.
-    rec_weights : Optional[np.ndarray]
-        Survey weights for recipient observations.
-    don_weights : Optional[np.ndarray]
-        Survey weights for donor observations.
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray]
-        Donor indices and distances for each recipient.
+    Kept for callers of the private 0.1.0 helper. It standardizes when the
+    weights are not uniform and takes the first donor among ties.
     """
-    n_rec = rec_data.shape[0]
-    n_don = don_data.shape[0]
-
-    # Initialize weights if not provided
-    if rec_weights is None:
-        rec_weights = np.ones(n_rec)
-    if don_weights is None:
-        don_weights = np.ones(n_don)
-
-    # Handle missing values by imputing with column means
-    if np.any(np.isnan(rec_data)) or np.any(np.isnan(don_data)):
-        # Compute column means ignoring NaN
-        col_means = np.nanmean(np.vstack([rec_data, don_data]), axis=0)
-
-        # Fill NaN values
-        rec_data = rec_data.copy()
-        don_data = don_data.copy()
-
-        for i in range(rec_data.shape[1]):
-            rec_data[np.isnan(rec_data[:, i]), i] = col_means[i]
-            don_data[np.isnan(don_data[:, i]), i] = col_means[i]
-
-    # Apply weighted standardization if weights are not uniform
-    use_weighted_std = not np.allclose(rec_weights, rec_weights[0]) or not np.allclose(
-        don_weights, don_weights[0]
-    )
-
-    if use_weighted_std:
+    n_rec, n_don = rec_data.shape[0], don_data.shape[0]
+    rec_weights = _weight_vector(rec_weights, n_rec, "rec_weights")
+    don_weights = _weight_vector(don_weights, n_don, "don_weights")
+    rec_data, don_data = _fill_missing(rec_data, don_data)
+    if _use_standardization("if_weighted", rec_weights, don_weights):
         rec_data, don_data = _weighted_standardize(
             rec_data, don_data, rec_weights, don_weights
         )
-
-    # Compute distance matrix
-    if dist_fun.lower() == "manhattan":
-        dist_matrix = cdist(rec_data, don_data, metric="cityblock")
-    elif dist_fun.lower() in ["euclidean", "chebyshev", "cosine"]:
-        dist_matrix = cdist(rec_data, don_data, metric=dist_fun.lower())
-    elif dist_fun.lower() == "minimax":
-        # Minimax distance is the same as Chebyshev
-        dist_matrix = cdist(rec_data, don_data, metric="chebyshev")
-    elif dist_fun.lower() == "mahalanobis":
-        # For Mahalanobis, we need the covariance matrix
-        combined_data = np.vstack([rec_data, don_data])
-        cov_matrix = np.cov(combined_data.T)
-        # Add small value to diagonal for numerical stability
-        cov_matrix += np.eye(cov_matrix.shape[0]) * 1e-6
-        inv_cov = np.linalg.inv(cov_matrix)
-
-        dist_matrix = np.zeros((n_rec, n_don))
-        for i in range(n_rec):
-            for j in range(n_don):
-                diff = rec_data[i] - don_data[j]
-                dist_matrix[i, j] = np.sqrt(diff @ inv_cov @ diff)
-    else:
-        # Default to Euclidean
-        dist_matrix = cdist(rec_data, don_data, metric="euclidean")
-
-    # Find matches
+    dist_matrix = _distance_matrix(rec_data, don_data, dist_fun)
     if k is not None and constr_alg is not None:
-        # Constrained matching
-        donor_indices, distances = _constrained_matching(
-            dist_matrix, k, constr_alg, don_weights
-        )
-    else:
-        # Unconstrained matching - find nearest neighbor for each recipient
-        donor_indices = np.argmin(dist_matrix, axis=1)
-        distances = dist_matrix[np.arange(n_rec), donor_indices]
-
+        return _constrained_matching(dist_matrix, k, constr_alg, don_weights)
+    donor_indices, distances, _ = _nearest(dist_matrix, "first", don_weights, None)
     return donor_indices, distances
 
 
@@ -376,10 +447,11 @@ def _constrained_matching(
         row_ind, col_ind = linear_sum_assignment(expanded_dist)
 
         # Convert column indices back to original donor indices
-        donor_indices = col_ind % n_don
+        donor_indices = np.empty(n_rec, dtype=int)
+        donor_indices[row_ind] = col_ind % n_don
 
         # Get corresponding distances (without the weight penalty)
-        distances = dist_matrix[row_ind, donor_indices]
+        distances = dist_matrix[np.arange(n_rec), donor_indices]
     else:
         # Fallback to greedy algorithm with weighted tie-breaking
         donor_indices = np.zeros(n_rec, dtype=int)

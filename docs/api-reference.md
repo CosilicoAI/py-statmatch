@@ -14,11 +14,11 @@ from statmatch import nnd_hotdeck
 result = nnd_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
-    don_class=None,      # Optional: stratification variable
-    dist_fun='euclidean', # Options: euclidean, manhattan, mahalanobis, minimax, cosine
-    k=None,              # Max times each donor can be used
-    constr_alg=None      # 'hungarian' or 'lpsolve' for constrained matching
+    match_vars=["age", "income"],
+    don_class=None,  # Optional: stratification variable
+    dist_fun="euclidean",  # Options: euclidean, manhattan, mahalanobis, minimax, cosine
+    k=None,  # Max times each donor can be used
+    constr_alg=None,  # 'hungarian' or 'lpsolve' for constrained matching
 )
 ```
 
@@ -34,10 +34,10 @@ from statmatch import rand_hotdeck
 result = rand_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
+    match_vars=["age", "income"],
     don_class=None,
-    dist_fun='euclidean',
-    cut_don='rot'  # Options: 'rot', 'span', 'exact', 'min', 'k.dist'
+    dist_fun="euclidean",
+    cut_don="rot",  # Options: 'rot', 'span', 'exact', 'min', 'k.dist'
 )
 ```
 
@@ -53,9 +53,9 @@ from statmatch import rank_nnd_hotdeck
 result = rank_nnd_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
+    match_vars=["age", "income"],
     don_class=None,
-    dist_fun='euclidean'
+    dist_fun="euclidean",
 )
 ```
 
@@ -75,9 +75,9 @@ from statmatch import create_fused
 fused = create_fused(
     data_rec=recipients,
     data_don=donors,
-    mtc_ids=result['mtc.ids'],
-    z_vars=['satisfaction', 'rating'],  # Variables to donate
-    dup_x=False  # Include matching vars with '.don' suffix
+    mtc_ids=result["mtc.ids"],
+    z_vars=["satisfaction", "rating"],  # Variables to donate
+    dup_x=False,  # Include matching vars with '.don' suffix
 )
 ```
 
@@ -98,10 +98,10 @@ from statmatch import gower_dist
 
 dist_matrix = gower_dist(
     data_x=df1,
-    data_y=df2,          # Optional, defaults to data_x
-    rngs=None,           # Custom ranges for normalization
-    kr_corr=True,        # Kaufman-Rousseeuw correction for ordinals
-    var_weights=None     # Variable weights
+    data_y=df2,  # Optional, defaults to data_x
+    rngs=None,  # Custom ranges for normalization
+    kr_corr=True,  # Kaufman-Rousseeuw correction for ordinals
+    var_weights=None,  # Variable weights
 )
 ```
 
@@ -115,7 +115,7 @@ from statmatch import mahalanobis_dist
 dist_matrix = mahalanobis_dist(
     data_x=df1,
     data_y=df2,  # Optional
-    vc=None      # Custom covariance matrix
+    vc=None,  # Custom covariance matrix
 )
 ```
 
@@ -128,8 +128,8 @@ from statmatch import maximum_dist
 
 dist_matrix = maximum_dist(
     data_x=df1,
-    data_y=df2,   # Optional
-    rank=False    # Use rank transformation for scale invariance
+    data_y=df2,  # Optional
+    rank=False,  # Use rank transformation for scale invariance
 )
 ```
 
@@ -145,10 +145,10 @@ Compare continuous variable distributions between datasets.
 from statmatch import comp_cont
 
 result = comp_cont(
-    data_A=df_a['income'],
-    data_B=df_b['income'],
-    w_A=weights_a,       # Optional weights
-    w_B=weights_b
+    data_A=df_a["income"],
+    data_B=df_b["income"],
+    w_A=weights_a,  # Optional weights
+    w_B=weights_b,
 )
 ```
 
@@ -161,12 +161,7 @@ Compare categorical proportions between datasets.
 ```python
 from statmatch import comp_prop
 
-result = comp_prop(
-    data_A=df_a['category'],
-    data_B=df_b['category'],
-    w_A=None,
-    w_B=None
-)
+result = comp_prop(data_A=df_a["category"], data_B=df_b["category"], w_A=None, w_B=None)
 ```
 
 **Returns**: Dict with TVD, chi-square statistic, overlap coefficient
@@ -178,10 +173,7 @@ Compute pairwise association measures.
 ```python
 from statmatch import pw_assoc
 
-result = pw_assoc(
-    data=df[['var1', 'var2', 'var3']],
-    weights=None
-)
+result = pw_assoc(data=df[["var1", "var2", "var3"]], weights=None)
 ```
 
 **Returns**: Dict with Cramer's V, uncertainty coefficient, etc.
@@ -207,7 +199,7 @@ Compare continuous distributions visually.
 ```python
 from statmatch import plot_cont
 
-plot_cont(data_A=df_a['income'], data_B=df_b['income'])
+plot_cont(data_A=df_a["income"], data_B=df_b["income"])
 ```
 
 ### plot_tab
@@ -234,7 +226,7 @@ from statmatch import comb_samples
 combined = comb_samples(
     svy_A=survey_a,
     svy_B=survey_b,
-    svy_C=survey_c    # Optional third survey
+    svy_C=survey_c,  # Optional third survey
 )
 ```
 
@@ -246,9 +238,7 @@ Harmonize matching variables across datasets.
 from statmatch import harmonize_x
 
 harmonized_A, harmonized_B = harmonize_x(
-    data_A=df_a,
-    data_B=df_b,
-    match_vars=['age', 'income']
+    data_A=df_a, data_B=df_b, match_vars=["age", "income"]
 )
 ```
 
@@ -259,7 +249,7 @@ Convert factor variables to dummy variables.
 ```python
 from statmatch import fact2dummy
 
-dummies = fact2dummy(data=df[['category1', 'category2']])
+dummies = fact2dummy(data=df[["category1", "category2"]])
 ```
 
 ---
@@ -276,9 +266,9 @@ from statmatch import mixed_mtc
 result = mixed_mtc(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
-    y_var='satisfaction',
-    z_var='rating'
+    match_vars=["age", "income"],
+    y_var="satisfaction",
+    z_var="rating",
 )
 ```
 
@@ -289,10 +279,7 @@ Select matches by minimizing uncertainty.
 ```python
 from statmatch import sel_mtc_by_unc
 
-selected = sel_mtc_by_unc(
-    mtc_results=results_list,
-    criterion='min_unc'
-)
+selected = sel_mtc_by_unc(mtc_results=results_list, criterion="min_unc")
 ```
 
 ---
@@ -307,10 +294,10 @@ Compute Frechet bounds for categorical data.
 from statmatch import frechet_bounds_cat
 
 result = frechet_bounds_cat(
-    tab_x=table_x,     # X marginal distribution
-    tab_xy=table_xy,   # X vs Y contingency table
-    tab_xz=table_xz,   # X vs Z contingency table
-    print_f='tables'   # 'tables' or 'data.frame'
+    tab_x=table_x,  # X marginal distribution
+    tab_xy=table_xy,  # X vs Y contingency table
+    tab_xz=table_xz,  # X vs Z contingency table
+    print_f="tables",  # 'tables' or 'data.frame'
 )
 ```
 
@@ -323,11 +310,7 @@ Compute Frechet bounds for all X variable subsets.
 ```python
 from statmatch import fbwidths_by_x
 
-result = fbwidths_by_x(
-    tab_x=table_x,
-    tab_xy=table_xy,
-    tab_xz=table_xz
-)
+result = fbwidths_by_x(tab_x=table_x, tab_xy=table_xy, tab_xz=table_xz)
 ```
 
 **Returns**: Dict with `sum.unc` DataFrame summarizing all subsets
@@ -341,7 +324,7 @@ from statmatch import p_bayes
 
 result = p_bayes(
     x=table,
-    method='Jeffreys'  # Options: Jeffreys, minimax, invcat, user, m.ind, h.assoc
+    method="Jeffreys",  # Options: Jeffreys, minimax, invcat, user, m.ind, h.assoc
 )
 ```
 

@@ -1,4 +1,20 @@
-- bump: patch
+- bump: minor
   changes:
+    added:
+    - nnd_hotdeck tie_break ("random" or "first"), standardize (False, True or "if_weighted") and random_state arguments, and a noad output counting donors at the smallest distance, as in R.
+    - random_state arguments for rand_hotdeck and mixed_mtc.
+    - Property-based tests of the hot-deck invariants, and a fixture test that tie_break="first", standardize="if_weighted" reproduces commit 094a242 (tag imputation-paper-baseline).
+    changed:
+    - nnd_hotdeck draws at random among donors at the same smallest distance, as R's NND.hotdeck does (weighted by don_weights when given), instead of taking the first.
+    - nnd_hotdeck no longer standardizes the matching variables only when weights vary; it standardizes when asked (standardize=True), and by default matches on the variables as given, as R's StatMatch does.
+    - rand_hotdeck and rank_nnd_hotdeck return index labels in mtc.ids, as nnd_hotdeck and R do, plus a noad.index array of donor positions.
+    - Python 3.11 or later is required.
+    - Merging to main no longer publishes to PyPI; publishing is manual.
     fixed:
-    - Package discovery for git installs (explicit setuptools include of statmatch*)
+    - Package discovery for git installs (explicit setuptools include of statmatch*).
+    - nnd_hotdeck with don_class and constr_alg now enforces the donor-use cap k within each class.
+    - nnd_hotdeck raises a clear error when donors cannot cover the recipients under the cap.
+    - create_fused checks that mtc.ids holds index labels of both data sets, so position-based ids no longer donate the wrong rows on a shuffled index.
+    - mixed_mtc no longer reseeds NumPy's global generator.
+    - The versioning workflow computes the version from every changelog bump instead of reading the first entry's version.
+    - Missing matching values now warn when they are replaced by column means; w_don and w_rec map to don_weights and rec_weights with a deprecation warning; cut_don raises NotImplementedError instead of being ignored.

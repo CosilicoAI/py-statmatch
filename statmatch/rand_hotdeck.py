@@ -5,6 +5,9 @@ import numpy as np
 import pandas as pd
 from scipy.spatial.distance import cdist
 
+from statmatch._ids import match_ids
+from statmatch._random import RandomState, resolve_rng
+
 
 def rand_hotdeck(
     data_rec: pd.DataFrame,
@@ -16,6 +19,7 @@ def rand_hotdeck(
     k: Optional[Union[int, float]] = None,
     weight_don: Optional[str] = None,
     keep_t: bool = False,
+    random_state: RandomState = None,
 ) -> Dict[str, Union[np.ndarray, pd.DataFrame]]:
     """
     Implement the Random Distance Hot Deck (RANDwNND.hotdeck) method.
@@ -52,12 +56,17 @@ def rand_hotdeck(
         with probability proportional to their weights.
     keep_t : bool, default=False
         If True, print information about donation class processing.
+    random_state : None, int, np.random.Generator or np.random.RandomState
+        Source of randomness for the draws. ``None`` uses NumPy's global
+        generator, so ``np.random.seed`` applies.
 
     Returns
     -------
     Dict[str, Union[np.ndarray, pd.DataFrame]]
         Dictionary containing:
-        - 'mtc.ids': DataFrame with recipient and donor IDs
+        - 'mtc.ids': DataFrame with recipient and donor index labels
+          (``don.id`` is missing where no donor was available)
+        - 'noad.index': Array of donor positions (0-based; -1 if none)
         - 'sum.dist': DataFrame with distance summary statistics
         - 'noad': Array with number of available donors for each recipient
     """
@@ -93,13 +102,14 @@ def rand_hotdeck(
 
     n_rec = len(data_rec)
     n_don = len(data_don)
+    rng = resolve_rng(random_state)
 
     # Handle donation classes
     if don_class is None:
         # No donation classes - process all together
         if match_vars is None:
             # Random selection without matching
-            return _random_selection(data_rec, data_don, weight_don, n_rec, n_don)
+            return _random_selection(data_rec, data_don, weight_don, n_rec, n_don, rng)
         else:
             # Distance-based matching
             return _rand_nnd_match(
@@ -110,6 +120,7 @@ def rand_hotdeck(
                 cut_don,
                 k,
                 weight_don,
+                rng,
             )
     else:
         # Process by donation class
@@ -123,6 +134,7 @@ def rand_hotdeck(
             k,
             weight_don,
             keep_t,
+            rng,
         )
 
 
@@ -132,26 +144,21 @@ def _random_selection(
     weight_don: Optional[str],
     n_rec: int,
     n_don: int,
+    rng,
 ) -> Dict:
     """Random selection of donors without distance calculation."""
     if weight_don is None:
         # Equal probability selection
-        donor_indices = np.random.choice(n_don, size=n_rec, replace=True)
+        donor_indices = rng.choice(n_don, size=n_rec, replace=True)
     else:
         # Weighted selection
         weights = data_don[weight_don].values
         probs = weights / weights.sum()
-        donor_indices = np.random.choice(n_don, size=n_rec, replace=True, p=probs)
-
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+        donor_indices = rng.choice(n_don, size=n_rec, replace=True, p=probs)
 
     return {
-        "mtc.ids": mtc_ids,
+        "mtc.ids": match_ids(data_rec, data_don, donor_indices),
+        "noad.index": donor_indices,
         "sum.dist": None,
         "noad": np.full(n_rec, n_don),
     }
@@ -165,6 +172,7 @@ def _rand_nnd_match(
     cut_don: str,
     k: Optional[Union[int, float]],
     weight_don: Optional[str],
+    rng,
 ) -> Dict:
     """Perform random distance-based matching."""
     n_rec = len(data_rec)
@@ -214,7 +222,7 @@ def _rand_nnd_match(
         else:
             # Random selection from subset (possibly weighted)
             probs = subset_weights / subset_weights.sum()
-            choice_idx = np.random.choice(len(subset_indices), p=probs)
+            choice_idx = rng.choice(len(subset_indices), p=probs)
             donor_indices[i] = subset_indices[choice_idx]
             dist_rd[i] = subset_distances[choice_idx]
 
@@ -223,12 +231,7 @@ def _rand_nnd_match(
         sd_dist[i] = np.std(distances)
         cut_dist[i] = cut_d
 
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+    mtc_ids = match_ids(data_rec, data_don, donor_indices)
 
     sum_dist = pd.DataFrame(
         {
@@ -242,6 +245,7 @@ def _rand_nnd_match(
 
     return {
         "mtc.ids": mtc_ids,
+        "noad.index": donor_indices,
         "sum.dist": sum_dist,
         "noad": noad,
     }
@@ -257,6 +261,7 @@ def _process_by_class(
     k: Optional[Union[int, float]],
     weight_don: Optional[str],
     keep_t: bool,
+    rng,
 ) -> Dict:
     """Process matching by donation class."""
     n_rec = len(data_rec)
@@ -300,13 +305,11 @@ def _process_by_class(
         if match_vars is None:
             # Random selection within class
             if weight_don is None:
-                local_indices = np.random.choice(
-                    n_don_cls, size=n_rec_cls, replace=True
-                )
+                local_indices = rng.choice(n_don_cls, size=n_rec_cls, replace=True)
             else:
                 weights = don_subset[weight_don].values
                 probs = weights / weights.sum()
-                local_indices = np.random.choice(
+                local_indices = rng.choice(
                     n_don_cls, size=n_rec_cls, replace=True, p=probs
                 )
 
@@ -348,16 +351,11 @@ def _process_by_class(
                     dist_rd[rec_i] = subset_distances[0]
                 else:
                     probs = subset_weights / subset_weights.sum()
-                    choice_idx = np.random.choice(len(subset_indices), p=probs)
+                    choice_idx = rng.choice(len(subset_indices), p=probs)
                     donor_indices[rec_i] = don_idx[subset_indices[choice_idx]]
                     dist_rd[rec_i] = subset_distances[choice_idx]
 
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+    mtc_ids = match_ids(data_rec, data_don, donor_indices)
 
     if match_vars is None:
         sum_dist = None
@@ -374,6 +372,7 @@ def _process_by_class(
 
     return {
         "mtc.ids": mtc_ids,
+        "noad.index": donor_indices,
         "sum.dist": sum_dist,
         "noad": noad,
     }

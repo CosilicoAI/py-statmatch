@@ -14,7 +14,7 @@ try:
     # Import StatMatch
     statmatch_r = importr("StatMatch")
     R_AVAILABLE = True
-except ImportError:
+except Exception:  # rpy2 missing, or present but unable to load R
     R_AVAILABLE = False
 
 

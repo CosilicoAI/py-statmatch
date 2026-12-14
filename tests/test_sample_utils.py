@@ -15,7 +15,7 @@ try:
     statmatch_r = importr("StatMatch")
     survey_r = importr("survey")
     R_AVAILABLE = True
-except ImportError:
+except Exception:  # rpy2 missing, or present but unable to load R
     R_AVAILABLE = False
 
 

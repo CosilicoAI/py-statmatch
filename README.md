@@ -87,31 +87,26 @@ import pandas as pd
 from statmatch import nnd_hotdeck, create_fused
 
 # Donor dataset (has X and Y variables)
-donors = pd.DataFrame({
-    'age': [25, 30, 35, 40, 45],
-    'income': [30000, 45000, 55000, 65000, 80000],
-    'satisfaction': [7, 8, 6, 9, 8]  # Variable to donate
-})
+donors = pd.DataFrame(
+    {
+        "age": [25, 30, 35, 40, 45],
+        "income": [30000, 45000, 55000, 65000, 80000],
+        "satisfaction": [7, 8, 6, 9, 8],  # Variable to donate
+    }
+)
 
 # Recipient dataset (has X but missing Y)
-recipients = pd.DataFrame({
-    'age': [28, 33, 42],
-    'income': [35000, 50000, 70000]
-})
+recipients = pd.DataFrame({"age": [28, 33, 42], "income": [35000, 50000, 70000]})
 
 # Perform matching
-result = nnd_hotdeck(
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income']
-)
+result = nnd_hotdeck(data_rec=recipients, data_don=donors, match_vars=["age", "income"])
 
 # Create fused dataset
 fused = create_fused(
     data_rec=recipients,
     data_don=donors,
-    mtc_ids=result['mtc.ids'],
-    z_vars=['satisfaction']
+    mtc_ids=result["mtc.ids"],
+    z_vars=["satisfaction"],
 )
 ```
 
@@ -122,22 +117,16 @@ from statmatch import mi_nnd_hotdeck, mi_create_fused, mi_summary
 
 # Generate 5 imputed datasets
 mi_results = mi_nnd_hotdeck(
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income'],
-    m=5
+    data_rec=recipients, data_don=donors, match_vars=["age", "income"], m=5
 )
 
 # Create fused datasets
 fused_datasets = mi_create_fused(
-    data_rec=recipients,
-    data_don=donors,
-    mi_results=mi_results,
-    z_vars=['satisfaction']
+    data_rec=recipients, data_don=donors, mi_results=mi_results, z_vars=["satisfaction"]
 )
 
 # Get summary with confidence intervals
-summary = mi_summary(fused_datasets, 'satisfaction')
+summary = mi_summary(fused_datasets, "satisfaction")
 print(summary)  # estimate, std_error, ci_lower, ci_upper
 ```
 
@@ -149,9 +138,9 @@ from statmatch import propensity_hotdeck
 result = propensity_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
-    estimator='gbm',  # or 'random_forest', 'neural_net', 'logistic'
-    caliper=0.1       # optional: max propensity score distance
+    match_vars=["age", "income"],
+    estimator="gbm",  # or 'random_forest', 'neural_net', 'logistic'
+    caliper=0.1,  # optional: max propensity score distance
 )
 ```
 
@@ -161,17 +150,14 @@ result = propensity_hotdeck(
 from statmatch import match_diagnostics
 
 diag = match_diagnostics(
-    result=result,
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income']
+    result=result, data_rec=recipients, data_don=donors, match_vars=["age", "income"]
 )
 
 # View balance table
 print(diag.balance_table())
 
 # Generate HTML report
-diag.to_html('match_report.html')
+diag.to_html("match_report.html")
 
 # Love plot visualization
 diag.love_plot()

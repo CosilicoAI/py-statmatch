@@ -107,7 +107,7 @@ When donors are scarce or you want to limit reuse:
 Optimal one-to-one assignment that minimizes total distance. Available via:
 
 ```python
-nnd_hotdeck(..., k=1, constr_alg='hungarian')
+nnd_hotdeck(..., k=1, constr_alg="hungarian")
 ```
 
 ### LP Relaxation
@@ -115,7 +115,7 @@ nnd_hotdeck(..., k=1, constr_alg='hungarian')
 Linear programming approach for when k > 1:
 
 ```python
-nnd_hotdeck(..., k=3, constr_alg='lpsolve')
+nnd_hotdeck(..., k=3, constr_alg="lpsolve")
 ```
 
 ## Distance Functions

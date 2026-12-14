@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
+from statmatch._ids import match_ids
+
 
 def rank_nnd_hotdeck(
     data_rec: pd.DataFrame,
@@ -62,7 +64,9 @@ def rank_nnd_hotdeck(
     -------
     Dict[str, Union[np.ndarray, pd.DataFrame]]
         Dictionary containing:
-        - 'mtc.ids': DataFrame with recipient (rec.id) and donor (don.id) IDs
+        - 'mtc.ids': DataFrame with recipient (rec.id) and donor (don.id)
+          index labels
+        - 'noad.index': Array of donor positions (0-based)
         - 'dist.rd': Array of distances between matched recipients and donors
         - 'noad': Array of available donors at minimum distance for each recipient
     """
@@ -160,15 +164,9 @@ def rank_nnd_hotdeck(
         )
 
     # Create results dictionary
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
-
     results = {
-        "mtc.ids": mtc_ids,
+        "mtc.ids": match_ids(data_rec, data_don, donor_indices),
+        "noad.index": donor_indices,
         "dist.rd": distances,
         "noad": noad,
     }

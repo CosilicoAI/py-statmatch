@@ -41,28 +41,25 @@ import pandas as pd
 from statmatch import nnd_hotdeck
 
 # Donor data has variables X and Y
-donor_data = pd.DataFrame({
-    'age': [25, 30, 35, 40],
-    'income': [30000, 45000, 55000, 65000],
-    'satisfaction': [7, 8, 6, 9]  # This will be donated
-})
+donor_data = pd.DataFrame(
+    {
+        "age": [25, 30, 35, 40],
+        "income": [30000, 45000, 55000, 65000],
+        "satisfaction": [7, 8, 6, 9],  # This will be donated
+    }
+)
 
 # Recipient data has only X variables
-recipient_data = pd.DataFrame({
-    'age': [28, 33, 42],
-    'income': [35000, 50000, 70000]
-})
+recipient_data = pd.DataFrame({"age": [28, 33, 42], "income": [35000, 50000, 70000]})
 
 # Perform matching
 result = nnd_hotdeck(
-    data_rec=recipient_data,
-    data_don=donor_data,
-    match_vars=['age', 'income']
+    data_rec=recipient_data, data_don=donor_data, match_vars=["age", "income"]
 )
 
 # Create fused dataset
 fused = recipient_data.copy()
-fused['satisfaction'] = donor_data.iloc[result['noad.index']]['satisfaction'].values
+fused["satisfaction"] = donor_data.iloc[result["noad.index"]]["satisfaction"].values
 ```
 
 ## Next Steps
