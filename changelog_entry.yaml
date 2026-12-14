@@ -3,7 +3,7 @@
     added:
     - nnd_hotdeck tie_break ("random" or "first"), standardize (False, True or "if_weighted") and random_state arguments, and a noad output counting donors at the smallest distance, as in R.
     - random_state arguments for rand_hotdeck and mixed_mtc.
-    - Property-based tests of the hot-deck invariants, and a fixture test that tie_break="first", standardize="if_weighted" reproduces commit 094a242 (tag imputation-paper-baseline).
+    - Property-based tests of the hot-deck invariants, and a fixture test that tie_break="first", standardize="if_weighted" reproduces commit 094a242 (tag imputation-paper-baseline): the same donors in nearest-donor matching and the same optimal total in constrained matching.
     changed:
     - nnd_hotdeck draws at random among donors at the same smallest distance, as R's NND.hotdeck does (weighted by don_weights when given), instead of taking the first.
     - nnd_hotdeck no longer standardizes the matching variables only when weights vary; it standardizes when asked (standardize=True), and by default matches on the variables as given, as R's StatMatch does.

@@ -40,7 +40,10 @@ jobs:
       - name: Build documentation
         run: |
           cd docs
-          jupyter-book build .
+          jupyter-book build --html
+        env:
+          # The site is served under /py-statmatch on GitHub Pages.
+          BASE_URL: /py-statmatch
       
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

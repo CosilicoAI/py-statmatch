@@ -75,7 +75,7 @@ jobs:
       - name: Build documentation test
         run: |
           cd docs
-          jupyter-book build .
+          jupyter-book build --html
       
       - name: Check documentation output
         run: |

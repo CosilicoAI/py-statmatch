@@ -4,7 +4,13 @@
 recorded from commit 094a242 (tag ``imputation-paper-baseline``) by
 ``tests/data/make_legacy_nnd_hotdeck_fixture.py``. Called with
 ``tie_break="first", standardize="if_weighted"``, the current code must give
-the same donor for every recipient and the same distance.
+the same donor for every recipient and the same distance in nearest-donor
+matching. In constrained matching it must reach the same optimal total
+distance within the same cap. When several assignments share that optimum,
+the one ``linear_sum_assignment`` returns can differ by platform: the fixture
+was recorded on macOS, where the pinned code and this code both reproduce
+all 36 cases, but on Linux CI three constrained cases came back with other
+donors.
 """
 
 import importlib.util
@@ -39,8 +45,15 @@ def test_legacy_settings_reproduce_094a242(case):
     out = nnd_hotdeck(
         rec, don, ["a", "b"], tie_break="first", standardize="if_weighted", **kw
     )
-    np.testing.assert_array_equal(out["noad.index"], case["donor_index"])
-    np.testing.assert_allclose(out["dist.rd"], case["dist"], rtol=1e-12, atol=0)
+    if not case["constrained"]:
+        np.testing.assert_array_equal(out["noad.index"], case["donor_index"])
+        np.testing.assert_allclose(out["dist.rd"], case["dist"], rtol=1e-12, atol=0)
+        return
+    np.testing.assert_allclose(
+        out["dist.rd"].sum(), np.sum(case["dist"]), rtol=1e-9, atol=0
+    )
+    uses = np.bincount(out["noad.index"], minlength=len(don))
+    assert uses.max() <= kw["k"]
 
 
 def test_fixture_has_ties_and_both_scalings():

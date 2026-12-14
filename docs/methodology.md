@@ -73,7 +73,11 @@ check that the distance matches.
 differed from the others. Donation classes with constrained matching are the
 exception: there 0.1.0 ignored the cap `k`. The test
 `tests/test_nnd_hotdeck_legacy.py` checks the reproduction against outputs
-recorded from commit 094a242.
+recorded from commit 094a242: the same donors in nearest-donor matching, and
+the same optimal total distance in constrained matching. When several
+assignments reach that optimum, the one SciPy's solver returns can differ by
+platform, so constrained donors from either version can vary between Linux
+and macOS.
 
 ## Statistical Matching Theory
 

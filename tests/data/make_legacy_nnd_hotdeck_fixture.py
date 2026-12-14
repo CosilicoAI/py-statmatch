@@ -8,7 +8,9 @@ copy is imported::
         tests/data/legacy_nnd_hotdeck_094a242.json
 
 ``tests/test_nnd_hotdeck_legacy.py`` checks that the current code, called with
-``tie_break="first", standardize="if_weighted"``, reproduces every case.
+``tie_break="first", standardize="if_weighted"``, reproduces every
+nearest-donor case exactly and every constrained case's optimal total
+distance. The fixture was recorded on macOS with numpy 2.5.5 and scipy 1.18.1.
 """
 
 import json
