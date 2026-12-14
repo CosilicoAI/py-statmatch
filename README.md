@@ -9,7 +9,7 @@ Python implementation of R's StatMatch package for statistical matching and data
 ## Features
 
 ### Core R StatMatch Functions (21 functions)
-All functions produce **identical results** to R's StatMatch package.
+The core functions follow R's StatMatch. [Differences from R](docs/methodology.md#differences-from-rs-statmatch) lists where they don't. The R comparison tests don't run in CI.
 
 - **Hot Deck Matching**
   - `nnd_hotdeck`: Nearest Neighbor Distance Hot Deck
@@ -67,9 +67,19 @@ All functions produce **identical results** to R's StatMatch package.
 
 ## Installation
 
+py-statmatch is not on PyPI. Install it from GitHub at a release tag:
+
 ```bash
-pip install py-statmatch
+pip install "py-statmatch @ git+https://github.com/CosilicoAI/py-statmatch.git@v0.2.0"
 ```
+
+This project doesn't hold the `py-statmatch` name on PyPI, so don't
+`pip install py-statmatch`: it would install whatever someone else publishes
+under that name.
+
+The baseline that the imputation paper (PolicyEngine/imputation-paper) pins is
+tag `imputation-paper-baseline` (commit 094a242). It is 0.1.0 with a
+packaging fix.
 
 For development:
 ```bash

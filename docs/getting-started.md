@@ -2,13 +2,21 @@
 
 ## Installation
 
-### From PyPI
+### From GitHub
 
-The easiest way to install py-statmatch is via pip:
+py-statmatch is not on PyPI. Install it from GitHub at a release tag:
 
 ```bash
-pip install py-statmatch
+pip install "py-statmatch @ git+https://github.com/CosilicoAI/py-statmatch.git@v0.2.0"
 ```
+
+This project doesn't hold the `py-statmatch` name on PyPI, so don't
+`pip install py-statmatch`: it would install whatever someone else publishes
+under that name.
+
+The baseline that the imputation paper (PolicyEngine/imputation-paper) pins is
+tag `imputation-paper-baseline` (commit 094a242). It is 0.1.0 with a
+packaging fix.
 
 ### From Source
 

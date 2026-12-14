@@ -17,12 +17,18 @@ result = nnd_hotdeck(
     match_vars=["age", "income"],
     don_class=None,  # Optional: stratification variable
     dist_fun="euclidean",  # Options: euclidean, manhattan, mahalanobis, minimax, cosine
-    k=None,  # Max times each donor can be used
+    k=None,  # Max times each donor can be used (1 if constr_alg is given)
     constr_alg=None,  # 'hungarian' or 'lpsolve' for constrained matching
+    don_weights=None,  # Donor weights: weight the draw among tied donors
+    tie_break="random",  # 'random' (as R) or 'first' (as 0.1.0)
+    standardize=False,  # False (as R), True, or 'if_weighted' (as 0.1.0)
+    random_state=None,  # int, numpy Generator, or None for np.random
 )
 ```
 
-**Returns**: Dict with `mtc.ids`, `noad.index`, `dist.rd`
+**Returns**: Dict with `mtc.ids` (index labels), `noad.index` (donor
+positions), `dist.rd`, and `noad` (donors at the smallest distance;
+unconstrained matching only)
 
 ### rand_hotdeck
 
@@ -38,10 +44,13 @@ result = rand_hotdeck(
     don_class=None,
     dist_fun="euclidean",
     cut_don="rot",  # Options: 'rot', 'span', 'exact', 'min', 'k.dist'
+    weight_don=None,  # Column of donor weights: draw in proportion to them
+    random_state=None,  # int, numpy Generator, or None for np.random
 )
 ```
 
-**Returns**: Dict with `mtc.ids`, `sum.dist`, `noad`
+**Returns**: Dict with `mtc.ids` (index labels), `noad.index` (donor
+positions, -1 where none), `sum.dist`, `noad`
 
 ### rank_nnd_hotdeck
 
@@ -334,7 +343,9 @@ result = p_bayes(
 
 ## R Compatibility
 
-All functions produce results that match R's StatMatch package. The test suite includes comparison tests that verify:
+The core functions follow R's StatMatch, except where
+[Methodology](methodology.md#differences-from-rs-statmatch) lists a
+difference. The comparison tests, which don't run in CI, check that:
 
 - Distances match to 1e-10 tolerance
 - Matched donor indices are identical (or tied with equal distances)

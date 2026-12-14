@@ -65,7 +65,7 @@ The package follows a simple structure:
 
 ## Testing Against R
 
-The test suite includes comparisons against the original R StatMatch package. These tests verify that distances match exactly between implementations.
+The test suite includes comparisons against the original R StatMatch package, meant to verify that distances match exactly between implementations.
 
 **Requirements:**
 1. R installed
@@ -74,6 +74,9 @@ The test suite includes comparisons against the original R StatMatch package. Th
 
 Tests with `@pytest.mark.skipif(not R_AVAILABLE, ...)` are skipped if R is not available.
 
-**Known differences from R:**
-- R returns results grouped by donation class; Python returns results in original recipient order
-- When donors are equidistant (ties), Python picks the lower index; R may pick differently. Both are valid nearest neighbors.
+**Known differences from R:** see "Differences from R's StatMatch" in `docs/methodology.md`.
+- R returns results grouped by donation class; Python returns results in original recipient order.
+- `nnd_hotdeck` draws at random among tied donors by default, as R does. `tie_break="first"` takes the lowest index, as 0.1.0 did.
+- `standardize="if_weighted"` reproduces 0.1.0's scaling. PolicyEngine/imputation-paper pins 0.1.0 at tag `imputation-paper-baseline` (094a242). Keep `tests/test_nnd_hotdeck_legacy.py` passing.
+- The R comparison tests don't run in CI and need fixing before they can confirm parity.
+- A merge to main bumps the version and tags it. It never publishes to PyPI, which is manual.

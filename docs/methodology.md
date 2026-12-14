@@ -4,15 +4,22 @@ This page documents the statistical methods implemented in py-statmatch and how 
 
 ## R Validation Approach
 
-py-statmatch is designed to produce **identical results** to R's StatMatch package. Our validation approach ensures numerical equivalence:
+py-statmatch's core functions follow R's StatMatch, with the differences
+listed below.
 
-### Test Suite
+### Test suite
 
-The test suite includes approximately 15+ comparison tests that verify:
+The test suite has 40 comparison tests against R (named `*against_r*`). They
+check:
 
-1. **Distance calculations** match to 1e-10 tolerance
-2. **Matched donor indices** are identical (accounting for ties)
-3. **Frechet bounds** match within floating-point precision
+1. that distance calculations match to 1e-10;
+2. that matched donors are the same, or tied at the same distance;
+3. that Frechet bounds match within floating-point precision.
+
+These tests don't run in CI, which doesn't install rpy2. On 14 December 2026,
+run locally with rpy2 3.5.17, R 4.3.0 and StatMatch 1.4.1, 19 passed and 21
+failed. The failures were mostly rpy2 conversion errors in the tests
+themselves. R parity is therefore unverified until they pass.
 
 ### Running R Comparison Tests
 
@@ -28,12 +35,45 @@ To run the full R comparison test suite:
 pytest tests/ -k "against_r" -v
 ```
 
-### Handling Ties
+### Handling ties
 
-When multiple donors have the same distance to a recipient, both implementations pick a valid nearest neighbor, but may pick different ones. Our tests account for this by:
+When several donors are at the same smallest distance from a recipient, R's
+`NND.hotdeck` draws one of them at random. `nnd_hotdeck` does the same by
+default (`tie_break="random"`), weighting the draw by `don_weights` when they
+are given, and `random_state` makes it reproducible. `tie_break="first"`
+takes the first tied donor, as py-statmatch 0.1.0 did.
 
-1. Verifying the selected donor is indeed at the minimum distance
-2. Accepting either choice when ties exist
+The rule matters when the matching variables are discrete. A recipient then
+often has many donors at the smallest distance. Taking the first one reuses a
+few donors for every recipient and narrows the donated distribution. In one
+example, 300 recipients matched over 3 groups of 100 tied donors: R used 192
+distinct donors, and the first-donor rule used 3.
+
+R and Python draw from different random number generators. Under random ties
+they choose different donors, at the same distance. The comparison tests
+check that the distance matches.
+
+## Differences from R's StatMatch
+
+| Behaviour | R's StatMatch (1.4.3) | py-statmatch 0.2.0 |
+|---|---|---|
+| `nnd_hotdeck` default distance | Manhattan | Euclidean (`dist_fun="manhattan"` for R's) |
+| Ties in `nnd_hotdeck` | Random draw | Random draw (`tie_break="random"`), weighted by `don_weights` when given |
+| Standardizing matching variables | Never, for Euclidean or Manhattan | Only with `standardize=True` (weighted by `rec_weights` and `don_weights`) |
+| Survey weights in `nnd_hotdeck` | None | Used to draw among tied donors, to break exact ties in constrained matching, and in standardization |
+| Constrained matching, `k` | Honoured with lpSolve; the Hungarian route uses each donor once | Honoured by both `"hungarian"` and `"lpsolve"`, which solve the same assignment |
+| Missing matching values | Stops | Fills with pooled column means and warns |
+| Output order with donation classes | Grouped by class | Original recipient order |
+| `noad` in `nnd_hotdeck` | Number of donors at the smallest distance | Same (`noad`); `noad.index` holds the donor positions |
+
+### Reproducing py-statmatch 0.1.0
+
+`nnd_hotdeck(..., tie_break="first", standardize="if_weighted")` reproduces
+0.1.0, which standardized the matching variables only when some weight
+differed from the others. Donation classes with constrained matching are the
+exception: there 0.1.0 ignored the cap `k`. The test
+`tests/test_nnd_hotdeck_legacy.py` checks the reproduction against outputs
+recorded from commit 094a242.
 
 ## Statistical Matching Theory
 
