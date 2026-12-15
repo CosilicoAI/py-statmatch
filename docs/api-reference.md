@@ -42,7 +42,7 @@ result = rand_hotdeck(
     data_don=donors,
     match_vars=["age", "income"],
     don_class=None,
-    dist_fun="euclidean",
+    dist_fun="manhattan",
     cut_don="rot",  # Options: 'rot', 'span', 'exact', 'min', 'k.dist'
     weight_don=None,  # Column of donor weights: draw in proportion to them
     random_state=None,  # int, numpy Generator, or None for np.random
@@ -54,7 +54,7 @@ positions, -1 where none), `sum.dist`, `noad`
 
 ### rank_nnd_hotdeck
 
-ECDF-based rank matching.
+Matching on one variable's empirical distribution function (rankNND.hotdeck).
 
 ```python
 from statmatch import rank_nnd_hotdeck
@@ -62,13 +62,17 @@ from statmatch import rank_nnd_hotdeck
 result = rank_nnd_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=["age", "income"],
+    var_rec="income",
+    var_don=None,  # Donor variable, if its name differs
     don_class=None,
-    dist_fun="euclidean",
+    weight_rec=None,  # Column of recipient weights
+    weight_don=None,  # Column of donor weights
+    constrained=False,  # True uses each donor at most once
 )
 ```
 
-**Returns**: Dict with `mtc.ids`, `dist.rd`, `noad`
+**Returns**: Dict with `mtc.ids` (index labels), `noad.index` (donor
+positions), `dist.rd`, `noad`
 
 ---
 
@@ -148,44 +152,62 @@ dist_matrix = maximum_dist(
 
 ### comp_cont
 
-Compare continuous variable distributions between datasets.
+Compare a continuous variable's distribution between two datasets.
 
 ```python
 from statmatch import comp_cont
 
 result = comp_cont(
-    data_A=df_a["income"],
-    data_B=df_b["income"],
-    w_A=weights_a,  # Optional weights
-    w_B=weights_b,
+    data_a=df_a,
+    data_b=df_b,
+    xlab_a="income",
+    xlab_b=None,  # Name in data_b, if it differs
+    w_a="weight",  # Optional column of weights
+    w_b="weight",
+    ref=False,  # True treats data_b as the reference
 )
 ```
 
-**Returns**: Dict with KS statistic, TVD, Hellinger distance, etc.
+**Returns**: Dict with `summary`, `diff_qs` (quantile differences), `dist_ecdf`
+(KS, Kuiper and average distances) and `dist_discr` (distances between the
+discretized distributions)
 
 ### comp_prop
 
-Compare categorical proportions between datasets.
+Compare two distributions of the same categorical variable.
 
 ```python
 from statmatch import comp_prop
 
-result = comp_prop(data_A=df_a["category"], data_B=df_b["category"], w_A=None, w_B=None)
+result = comp_prop(
+    p1=counts_a,  # Frequencies from sample 1
+    p2=counts_b,  # Frequencies from sample 2, or the reference
+    n1=1000,  # Sample sizes
+    n2=1500,  # Needed unless ref=True
+    ref=False,
+)
 ```
 
-**Returns**: Dict with TVD, chi-square statistic, overlap coefficient
+**Returns**: Dict with `meas` (total variation, overlap, Bhattacharyya and
+Hellinger), `chi_sq` and `p_exp`
 
 ### pw_assoc
 
-Compute pairwise association measures.
+Association between a categorical response and each categorical predictor.
 
 ```python
 from statmatch import pw_assoc
 
-result = pw_assoc(data=df[["var1", "var2", "var3"]], weights=None)
+result = pw_assoc(
+    formula="response ~ x1 + x2",
+    data=df,
+    weights=None,  # Optional column of weights
+    out_df=False,  # True returns a DataFrame
+)
 ```
 
-**Returns**: Dict with Cramer's V, uncertainty coefficient, etc.
+**Returns**: Dict with Cramer's V, mutual information, Goodman-Kruskal's
+lambda and tau, Theil's U, AIC and BIC, for each predictor
 
 ---
 
@@ -208,17 +230,22 @@ Compare continuous distributions visually.
 ```python
 from statmatch import plot_cont
 
-plot_cont(data_A=df_a["income"], data_B=df_b["income"])
+fig = plot_cont(
+    data_a=df_a,
+    data_b=df_b,
+    xlab_a="income",
+    type="density",  # or 'hist', 'ecdf', 'qqplot', 'qqshift'
+)
 ```
 
 ### plot_tab
 
-Compare contingency tables visually.
+Compare categorical distributions visually.
 
 ```python
 from statmatch import plot_tab
 
-plot_tab(tab_A=table_a, tab_B=table_b)
+fig = plot_tab(data_a=df_a, data_b=df_b, xlab_a="category")
 ```
 
 ---
@@ -227,29 +254,42 @@ plot_tab(tab_A=table_a, tab_B=table_b)
 
 ### comb_samples
 
-Combine survey samples with different variables.
+Estimate the joint distribution of Y and Z from two surveys that share X.
 
 ```python
 from statmatch import comb_samples
 
-combined = comb_samples(
-    svy_A=survey_a,
-    svy_B=survey_b,
-    svy_C=survey_c,  # Optional third survey
+result = comb_samples(
+    svy_a=survey_a,  # Has X and Y
+    svy_b=survey_b,  # Has X and Z
+    y_lab="education",
+    z_lab="spending",
+    x_vars=["sex", "age_group"],
+    weight_a="weight",
+    weight_b="weight",
+    svy_c=None,  # Optional survey with both Y and Z
 )
 ```
 
+**Returns**: Dict with `yz_cia`, plus `yz_est` when `svy_c` is given
+
 ### harmonize_x
 
-Harmonize matching variables across datasets.
+Calibrate two surveys' weights so their X distributions agree.
 
 ```python
 from statmatch import harmonize_x
 
-harmonized_A, harmonized_B = harmonize_x(
-    data_A=df_a, data_B=df_b, match_vars=["age", "income"]
+result = harmonize_x(
+    svy_a=survey_a,
+    svy_b=survey_b,
+    x_vars=["sex", "age_group"],
+    weight_a="weight",
+    weight_b="weight",
 )
 ```
+
+**Returns**: Dict with `weights_a` and `weights_b`
 
 ### fact2dummy
 
@@ -267,29 +307,37 @@ dummies = fact2dummy(data=df[["category1", "category2"]])
 
 ### mixed_mtc
 
-Mixed matching with multiple constraints.
+Fit a parametric model for X, Y and Z, then match on it.
 
 ```python
 from statmatch import mixed_mtc
 
 result = mixed_mtc(
-    data_rec=recipients,
-    data_don=donors,
+    data_rec=recipients,  # Has X and Y
+    data_don=donors,  # Has X and Z
     match_vars=["age", "income"],
-    y_var="satisfaction",
-    z_var="rating",
+    y_rec="satisfaction",
+    z_don="rating",
+    method="ML",  # or 'MS'
+    micro=True,  # Also return the recipients filled with Z
+    random_state=None,  # int, numpy Generator, or None for np.random
 )
 ```
 
+**Returns**: Dict with the estimates `mu`, `vc`, `cor` and `res.var`, plus
+`filled.rec`, `mtc.ids` and `dist.rd` when `micro=True`
+
 ### sel_mtc_by_unc
 
-Select matches by minimizing uncertainty.
+Choose matching variables by how much they reduce uncertainty about Y and Z.
 
 ```python
 from statmatch import sel_mtc_by_unc
 
-selected = sel_mtc_by_unc(mtc_results=results_list, criterion="min_unc")
+result = sel_mtc_by_unc(tab_x=table_x, tab_xy=table_xy, tab_xz=table_xz)
 ```
+
+**Returns**: Dict with `ini.ord`, `list.xs` and `av.df`
 
 ---
 
@@ -348,7 +396,7 @@ The core functions follow R's StatMatch, except where
 difference. The comparison tests, which don't run in CI, check that:
 
 - Distances match to 1e-10 tolerance
-- Matched donor indices are identical (or tied with equal distances)
+- Matched donors are identical, or tied at distances equal to a relative 1e-5
 - Frechet bounds match within floating-point precision
 
 Run R comparison tests with:

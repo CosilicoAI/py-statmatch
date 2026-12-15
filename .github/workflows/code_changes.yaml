@@ -24,6 +24,8 @@ jobs:
 
   documentation:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the deploy step pushes the built site to gh-pages
     steps:
       - uses: actions/checkout@v4
       

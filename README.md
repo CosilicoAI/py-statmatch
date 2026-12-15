@@ -37,6 +37,11 @@ The core functions follow R's StatMatch. [Differences from R](docs/methodology.m
 
 ### Advanced Methods (Beyond R)
 
+Import the diagnostics and survey-weight functions from `statmatch`, and the
+others from their modules: `statmatch.mi_matching`,
+`statmatch.propensity_matching`, `statmatch.ot_matching`,
+`statmatch.bayesian_matching` and `statmatch.embedding_distance`.
+
 - **Multiple Imputation** (`mi_nnd_hotdeck`, `combine_mi_estimates`)
   - Generate m imputed datasets with proper uncertainty quantification
   - Rubin's combining rules for valid inference
@@ -70,7 +75,7 @@ The core functions follow R's StatMatch. [Differences from R](docs/methodology.m
 py-statmatch is not on PyPI. Install it from GitHub at a release tag:
 
 ```bash
-pip install "py-statmatch @ git+https://github.com/CosilicoAI/py-statmatch.git@v0.2.0"
+pip install "py-statmatch @ git+https://github.com/PolicyEngine/py-statmatch.git@v0.2.0"
 ```
 
 This project doesn't hold the `py-statmatch` name on PyPI, so don't
@@ -123,7 +128,7 @@ fused = create_fused(
 ### Multiple Imputation (Proper Uncertainty)
 
 ```python
-from statmatch import mi_nnd_hotdeck, mi_create_fused, mi_summary
+from statmatch.mi_matching import mi_create_fused, mi_nnd_hotdeck, mi_summary
 
 # Generate 5 imputed datasets
 mi_results = mi_nnd_hotdeck(
@@ -143,7 +148,7 @@ print(summary)  # estimate, std_error, ci_lower, ci_upper
 ### ML Propensity Matching
 
 ```python
-from statmatch import propensity_hotdeck
+from statmatch.propensity_matching import propensity_hotdeck
 
 result = propensity_hotdeck(
     data_rec=recipients,
@@ -190,7 +195,7 @@ pytest --cov=statmatch
 pytest -k "against_r" -v
 
 # Format code
-black . -l 79
+ruff format .
 ```
 
 ## License

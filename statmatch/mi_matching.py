@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .nnd_hotdeck import nnd_hotdeck
+from ._random import resolve_rng
 from .create_fused import create_fused
+from .nnd_hotdeck import _fill_missing, _weight_vector, nnd_hotdeck
 
 
 def mi_nnd_hotdeck(
@@ -51,7 +52,8 @@ def mi_nnd_hotdeck(
     seed : Optional[int], default=None
         Random seed for reproducibility.
     **kwargs
-        Additional arguments passed to nnd_hotdeck.
+        Additional arguments passed to nnd_hotdeck, with method="bootstrap"
+        only. Donor weights are resampled along with their donors.
 
     Returns
     -------
@@ -62,7 +64,7 @@ def mi_nnd_hotdeck(
     --------
     >>> import pandas as pd
     >>> import numpy as np
-    >>> from statmatch import mi_nnd_hotdeck
+    >>> from statmatch.mi_matching import mi_nnd_hotdeck
     >>>
     >>> donor = pd.DataFrame({
     ...     'x1': [1.0, 2.0, 3.0, 4.0, 5.0],
@@ -80,6 +82,14 @@ def mi_nnd_hotdeck(
     """
     if seed is not None:
         np.random.seed(seed)
+
+    if method == "noise" and kwargs:
+        raise ValueError(
+            f"method='noise' doesn't use nnd_hotdeck's arguments {sorted(kwargs)}"
+        )
+    if kwargs.get("random_state") is not None:
+        # One stream for all m matches, not the same draws m times.
+        kwargs["random_state"] = resolve_rng(kwargs["random_state"])
 
     results = []
 
@@ -144,8 +154,12 @@ def _mi_bootstrap_match(
         # Simple bootstrap of all donors
         bootstrap_indices = np.random.choice(n_don, size=n_don, replace=True)
 
-    # Create bootstrap sample of donors
+    # Create bootstrap sample of donors, each with its own weight
     data_don_boot = data_don.iloc[bootstrap_indices].reset_index(drop=True)
+    for name in ("don_weights", "w_don"):
+        if kwargs.get(name) is not None:
+            weights = _weight_vector(kwargs[name], n_don, name)
+            kwargs[name] = weights[bootstrap_indices]
 
     # Perform matching on bootstrap sample
     result = nnd_hotdeck(
@@ -188,14 +202,16 @@ def _mi_noise_match(
     n_don = len(data_don)
 
     # Prepare matching data
-    rec_data = data_rec[match_vars].values
-    don_data = data_don[match_vars].values
+    rec_data, don_data = _fill_missing(
+        data_rec[match_vars].to_numpy(dtype=float),
+        data_don[match_vars].to_numpy(dtype=float),
+    )
 
     # Initialize results
     donor_indices = np.zeros(n_rec, dtype=int)
     distances = np.zeros(n_rec)
 
-    if don_class:
+    if don_class is not None:
         rec_classes = data_rec[don_class].values
         don_classes = data_don[don_class].values
 
@@ -215,6 +231,8 @@ def _mi_noise_match(
             else:
                 dist_vec = cdist(rec_data_i, don_data_cls, dist_fun.lower())[0]
 
+            _check_defined(dist_vec)
+
             # Add noise to distances
             noise = np.random.normal(0, noise_scale * np.std(dist_vec), len(dist_vec))
             dist_vec_noisy = np.maximum(0, dist_vec + noise)
@@ -230,6 +248,8 @@ def _mi_noise_match(
             dist_matrix = cdist(rec_data, don_data, "cityblock")
         else:
             dist_matrix = cdist(rec_data, don_data, dist_fun.lower())
+
+        _check_defined(dist_matrix)
 
         # Add noise to distances
         noise = np.random.normal(
@@ -251,6 +271,12 @@ def _mi_noise_match(
         "noad.index": donor_indices,
         "dist.rd": distances,
     }
+
+
+def _check_defined(distances: np.ndarray) -> None:
+    """Stop on undefined distances, which would make every noisy one undefined."""
+    if np.isnan(distances).any():
+        raise ValueError("Some distances are undefined (NaN); use another dist_fun")
 
 
 def mi_create_fused(

@@ -7,13 +7,15 @@ recorded from commit 094a242 (tag ``imputation-paper-baseline``) by
 the same donor for every recipient and the same distance.
 
 One group is checked more loosely: constrained matching on discrete data with
-unequal weights. There the matching variables are standardized and the
-assignment cost carries a tiny weight penalty, and on Linux CI all three such
-cases came back with other donors at the same optimal total distance, though
-macOS reproduces them exactly with the pinned code and this code under CI's
-numpy and scipy. The cause is not pinned down; last-bit differences in the
-standardized cost matrix are the likely one. For these cases the test checks
-the optimal total distance and the cap.
+unequal weights. Many assignments then share the least total distance, and
+rounding in the standardized distances decides which one the solver returns, so
+it can differ between platforms (it does on Linux CI). For these cases the test
+checks the total distance and the cap. In every case it recomputes each
+distance from the donor chosen.
+
+0.1.0 treated some calls differently on purpose or by mistake, and the legacy
+settings don't restore those. ``EXCEPTIONS`` records what 094a242 returned for
+them, next to what the current code does.
 """
 
 import importlib.util
@@ -21,9 +23,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.spatial.distance import cdist
 
 from statmatch import nnd_hotdeck
+from statmatch.nnd_hotdeck import _weighted_standardize
 
 DATA = Path(__file__).parent / "data"
 FIXTURE = json.loads((DATA / "legacy_nnd_hotdeck_094a242.json").read_text())
@@ -48,6 +53,13 @@ def test_legacy_settings_reproduce_094a242(case):
     out = nnd_hotdeck(
         rec, don, ["a", "b"], tie_break="first", standardize="if_weighted", **kw
     )
+    # Each reported distance is the one to the donor reported with it.
+    x_rec, x_don = rec.to_numpy(), don.to_numpy()
+    if case["weights"] == "unequal":
+        x_rec, x_don = _weighted_standardize(x_rec, x_don, np.ones(len(rec)), w)
+    costs = cdist(x_rec, x_don)[np.arange(len(rec)), out["noad.index"]]
+    np.testing.assert_allclose(out["dist.rd"], costs, rtol=1e-12, atol=0)
+
     platform_dependent = (
         case["constrained"] and case["discrete"] and case["weights"] == "unequal"
     )
@@ -85,3 +97,82 @@ def test_new_defaults_differ_from_legacy_on_ties():
     out = nnd_hotdeck(rec, don, ["a", "b"], random_state=0)
     assert not np.array_equal(out["noad.index"], case["donor_index"])
     np.testing.assert_allclose(out["dist.rd"], case["dist"])
+
+
+LEGACY = dict(tie_break="first", standardize="if_weighted")
+NAN = float("nan")
+
+
+def _x(values, dtype=float, **columns):
+    return pd.DataFrame({"x": np.array(values, dtype=dtype), **columns})
+
+
+# id: (recipients, donors, arguments, (donors, distances) that 094a242 returned,
+#      (donors, distances) now, or the error now)
+EXCEPTIONS = {
+    "cap within donation classes": (
+        _x([0, 0.1], g=1),
+        _x([0, 5], g=1),
+        dict(don_class="g", k=1, constr_alg="hungarian"),
+        ([0, 0], [0, 0.1]),
+        ([0, 1], [0, 4.9]),
+    ),
+    "constr_alg without k": (
+        _x([0, 0.1]),
+        _x([0, 5]),
+        dict(constr_alg="hungarian"),
+        ([0, 0], [0, 0.1]),
+        ([0, 1], [0, 4.9]),
+    ),
+    "w_don": (
+        _x([0, 9]),
+        _x([1, 5, 30]),
+        dict(w_don=[1, 50, 1]),
+        ([0, 1], [1, 4]),
+        ([0, 1], [0.28292810833030435, 1.1317124333212174]),
+    ),
+    "missing float32": (
+        _x([NAN], "f4"),
+        _x([0.1, 0.2], "f4"),
+        {},
+        ([1], [0.04999999701976776]),
+        ([0], [0.05000000074505806]),
+    ),
+    "undefined distance": (
+        _x([1]),
+        _x([0, 1]),
+        dict(dist_fun="cosine"),
+        ([0], [NAN]),
+        ([1], [0]),
+    ),
+    "unknown metric": (
+        _x([0]),
+        _x([0, 1]),
+        dict(dist_fun="euclidian"),
+        ([0], [0]),
+        "dist_fun must be one of",
+    ),
+    "unknown algorithm": (
+        _x([4, -5]),
+        _x([0, 10]),
+        dict(k=1, constr_alg="Hungarina"),
+        ([0, 1], [4, 15]),
+        "constr_alg must be one of",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", EXCEPTIONS)
+@pytest.mark.filterwarnings("ignore:Missing values", "ignore:w_don is deprecated")
+def test_documented_exceptions_to_the_legacy_settings(name):
+    rec, don, kwargs, pinned, now = EXCEPTIONS[name]
+    if isinstance(now, str):
+        with pytest.raises(ValueError, match=now):
+            nnd_hotdeck(rec, don, ["x"], **LEGACY, **kwargs)
+        return
+    out = nnd_hotdeck(rec, don, ["x"], **LEGACY, **kwargs)
+    assert out["noad.index"].tolist() == now[0]
+    np.testing.assert_allclose(out["dist.rd"], now[1], rtol=1e-9)
+    assert not (
+        now[0] == pinned[0] and np.allclose(out["dist.rd"], pinned[1], equal_nan=True)
+    )

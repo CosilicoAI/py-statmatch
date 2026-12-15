@@ -24,11 +24,11 @@ pytest tests/test_nnd_hotdeck.py::TestNNDHotdeck::test_euclidean_distance_matchi
 # Run tests against R implementation (requires R + rpy2 + StatMatch)
 pytest tests/test_nnd_hotdeck.py::TestNNDHotdeck::test_basic_matching_against_r
 
-# Format code (line length 79)
-black . -l 79
+# Format code
+ruff format .
 
 # Check formatting without modifying
-black . -l 79 --check
+ruff format --check .
 
 # Build documentation
 cd docs && jupyter-book build .
@@ -50,8 +50,10 @@ The package follows a simple structure:
 
 - `statmatch/nnd_hotdeck.py` - Core implementation of Nearest Neighbor Distance Hot Deck matching
   - `nnd_hotdeck()` - Main public API function
-  - `_find_matches()` - Internal function for computing distances and finding nearest neighbors
-  - `_constrained_matching()` - Internal function for constrained matching (Hungarian algorithm)
+  - `_nearest()` - Nearest donor per recipient, with the tie rule
+  - `_constrained_matching()` - Constrained matching (exact assignment), preferring higher-weight donors only among equally good assignments
+  - `_weighted_standardize()` - Imported by PolicyEngine/imputation-paper; keep its name and arithmetic
+- `statmatch/create_fused.py` - Donates variables by the index labels in `mtc.ids`
 
 ### Key Concepts
 

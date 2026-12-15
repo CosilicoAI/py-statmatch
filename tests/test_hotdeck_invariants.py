@@ -9,10 +9,17 @@
 - With standardization, rescaling a matching variable changes no match.
 - Constrained matching never uses a donor more than ``k`` times, within
   donation classes too, and donation classes are never crossed.
+- Constrained matching reaches the least total distance. Weights only choose
+  among the assignments that reach it.
+- A donor at an undefined distance is never chosen.
 - ``mtc.ids`` holds index labels, so ``create_fused`` gives the same answer
   whatever the index.
+- ``create_fused`` donates every value unchanged, and unmatched recipients
+  change nothing for the others.
 """
 
+import itertools
+import math
 import warnings
 
 import numpy as np
@@ -23,7 +30,10 @@ from hypothesis import strategies as st
 from scipy.spatial.distance import cdist
 
 from statmatch import create_fused, nnd_hotdeck, rand_hotdeck
+from statmatch import mi_matching
+from statmatch.ot_matching import ot_hotdeck
 from statmatch.rank_hotdeck import rank_nnd_hotdeck
+from statmatch.survey_utils import weighted_distance
 
 SETTINGS = settings(
     max_examples=60,
@@ -287,10 +297,6 @@ def test_mixed_mtc_leaves_the_global_generator_alone():
 def test_deprecated_and_unimplemented_arguments():
     rec = pd.DataFrame({"x": [0.0, 1.0]})
     don = pd.DataFrame({"x": [0.0, 1.0, 2.0]})
-    with pytest.warns(DeprecationWarning, match="w_don"):
-        old = nnd_hotdeck(rec, don, ["x"], w_don=[1.0, 2.0, 3.0], standardize=True)
-    new = nnd_hotdeck(rec, don, ["x"], don_weights=[1.0, 2.0, 3.0], standardize=True)
-    np.testing.assert_array_equal(old["noad.index"], new["noad.index"])
     with pytest.raises(ValueError, match="not both"):
         nnd_hotdeck(rec, don, ["x"], w_don=[1, 1, 1], don_weights=[1, 1, 1])
     with pytest.raises(NotImplementedError, match="cut_don"):
@@ -306,8 +312,237 @@ def test_deprecated_and_unimplemented_arguments():
         nnd_hotdeck(rec, don, ["x"], k=1, constr_alg="hungarian")
 
 
+@pytest.mark.parametrize(
+    "old, new, weights",
+    [("w_don", "don_weights", [1, 50, 1]), ("w_rec", "rec_weights", [1, 50])],
+)
+def test_deprecated_weight_names_still_weight(old, new, weights):
+    rec = pd.DataFrame({"x": [0.0, 9.0]})
+    don = pd.DataFrame({"x": [1.0, 5.0, 30.0]})
+    with pytest.warns(DeprecationWarning, match=old):
+        a = nnd_hotdeck(rec, don, ["x"], standardize=True, **{old: weights})
+    b = nnd_hotdeck(rec, don, ["x"], standardize=True, **{new: weights})
+    unweighted = nnd_hotdeck(rec, don, ["x"], standardize=True)
+    np.testing.assert_array_equal(a["dist.rd"], b["dist.rd"])
+    assert not np.allclose(a["dist.rd"], unweighted["dist.rd"])
+
+
 def test_constr_alg_alone_caps_donors_at_one_use():
     rec = pd.DataFrame({"x": [0.0, 0.1]})
     don = pd.DataFrame({"x": [0.0, 5.0]})
     out = nnd_hotdeck(rec, don, ["x"], constr_alg="hungarian")
     assert sorted(out["noad.index"].tolist()) == [0, 1]
+
+
+def _assignments(n_rec, n_don, k):
+    """Every way to give each recipient a donor, using donors at most k times."""
+    for donors in itertools.product(range(n_don), repeat=n_rec):
+        if max(donors.count(j) for j in donors) <= k:
+            yield list(donors)
+
+
+@SETTINGS
+@given(
+    st.lists(st.integers(-2, 2), min_size=1, max_size=4),
+    st.lists(st.integers(-2, 2), min_size=2, max_size=4),
+    st.data(),
+)
+def test_constrained_weights_only_choose_among_the_best(x_rec, x_don, data):
+    """By brute force: least distance first, then the highest-weight donors."""
+    k = data.draw(st.integers(math.ceil(len(x_rec) / len(x_don)), 3))
+    n = len(x_don)
+    w = np.array(data.draw(st.lists(st.integers(0, 4), min_size=n, max_size=n)))
+    rec, don = pd.DataFrame({"x": x_rec}), pd.DataFrame({"x": x_don})
+    out = nnd_hotdeck(rec, don, ["x"], k=k, constr_alg="hungarian", don_weights=w)
+    dist = np.abs(np.subtract.outer(x_rec, x_don))
+    rows = np.arange(len(x_rec))
+    scores = [(dist[rows, d].sum(), -w[d].sum()) for d in _assignments(*dist.shape, k)]
+    chosen = out["noad.index"]
+    assert (dist[rows, chosen].sum(), -w[chosen].sum()) == min(scores)
+
+
+@pytest.mark.parametrize("gap", [1e-3, 1e-7, 1e-9, 1e-11, 1e-13, 1e-150])
+@pytest.mark.parametrize("scale", [1.0, 1e8])
+def test_constrained_weights_never_buy_a_worse_match(gap, scale):
+    rec = pd.DataFrame({"x": [0.0, scale]})
+    don = pd.DataFrame({"x": [0.0, gap * scale, scale]})
+    kw = dict(k=1, constr_alg="hungarian", don_weights=[1.0, 1e6, 1.0])
+    out = nnd_hotdeck(rec, don, ["x"], **kw)
+    assert out["noad.index"].tolist() == [0, 2]
+
+
+@SETTINGS
+@given(frames(), st.sampled_from(["random", "first"]), st.booleans())
+def test_undefined_distances_are_never_chosen(data, tie_break, constrained):
+    rec, don, _ = data
+    dist = cdist(rec[["x", "y"]], don[["x", "y"]], metric="cosine")
+    kw = dict(dist_fun="cosine", tie_break=tie_break, random_state=0)
+    if constrained:
+        kw.update(k=len(rec), constr_alg="hungarian")
+    if np.isnan(dist).all(axis=1).any():
+        with pytest.raises(ValueError, match="no donor at a defined distance"):
+            nnd_hotdeck(rec, don, ["x", "y"], **kw)
+        return
+    out = nnd_hotdeck(rec, don, ["x", "y"], **kw)
+    np.testing.assert_allclose(out["dist.rd"], np.nanmin(dist, axis=1), atol=1e-15)
+
+
+def test_constrained_matching_stops_when_defined_distances_run_out():
+    rec = pd.DataFrame({"x": [1.0, 2.0]})
+    don = pd.DataFrame({"x": [0.0, 1.0]})  # cosine is undefined for donor 0
+    with pytest.raises(ValueError, match="No assignment"):
+        nnd_hotdeck(rec, don, ["x"], dist_fun="cosine", constr_alg="hungarian")
+
+
+@pytest.mark.parametrize("cut", [("rot", None), ("min", None), ("exact", 3)])
+@pytest.mark.parametrize("don_class", [None, "g"])
+def test_rand_hotdeck_leaves_out_donors_with_missing_values(cut, don_class):
+    cut_don, k = cut
+    don = pd.DataFrame({"x": [np.nan, 1.0, np.nan, 2.0], "g": 1})
+    kw = dict(cut_don=cut_don, k=k, don_class=don_class)
+    for seed in range(20):
+        rec = pd.DataFrame({"x": [1.0], "g": 1})
+        out = rand_hotdeck(rec, don, ["x"], random_state=seed, **kw)
+        assert out["noad.index"][0] in (1, 3)
+    with pytest.raises(ValueError, match="no donor at a defined distance"):
+        rand_hotdeck(pd.DataFrame({"x": [np.nan], "g": 1}), don, ["x"], **kw)
+
+
+def test_options_are_checked_not_replaced():
+    rec = pd.DataFrame({"x": [0.0], "": ["a"]})
+    don = pd.DataFrame({"x": [0.0, 1.0], "": ["b", "a"]})
+    # An empty string is a column name like any other.
+    assert nnd_hotdeck(rec, don, ["x"], don_class="")["noad.index"].tolist() == [1]
+    with pytest.raises(ValueError, match="constr_alg"):
+        nnd_hotdeck(rec, don, ["x"], k=1, constr_alg="Hungarina")
+    with pytest.raises(ValueError, match="k must be at least 1"):
+        nnd_hotdeck(rec, don, ["x"], k=0, constr_alg="hungarian")
+    with pytest.raises(ValueError, match="match_vars"):
+        nnd_hotdeck(rec, don, [])
+    for bad in ([-1.0, 1.0], [np.nan, 1.0], [np.inf, 1.0]):
+        with pytest.raises(ValueError, match="finite and not negative"):
+            nnd_hotdeck(rec, don, ["x"], don_weights=bad)
+    x_rec, x_don = rec[["x"]], don[["x"]]
+    for match in (
+        lambda: nnd_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
+        lambda: rand_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
+        lambda: ot_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
+        lambda: weighted_distance(x_rec, x_don, [1], [1, 1], dist_fun="euclidian"),
+        lambda: mi_matching.mi_nnd_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
+    ):
+        with pytest.raises(ValueError, match="dist_fun"):
+            match()
+
+
+def test_zero_weights_leave_constrained_matching_unweighted():
+    rec, don = pd.DataFrame({"x": [0.0]}), pd.DataFrame({"x": [3.0, 1.0]})
+    out = nnd_hotdeck(rec, don, ["x"], don_weights=[0, 0], constr_alg="hungarian")
+    assert out["noad.index"].tolist() == [1]
+
+
+def test_rank_hotdeck_counts_only_exact_ties():
+    rec = pd.DataFrame({"x": [0.0]})
+    don = pd.DataFrame({"x": [0.0, 1.0], "w": [1e9, 1.0]})
+    out = rank_nnd_hotdeck(rec, don, "x", weight_don="w")
+    assert out["noad.index"].tolist() == [1]
+    assert out["dist.rd"].tolist() == [0.0]
+    assert out["noad"].tolist() == [1]
+
+
+@pytest.mark.parametrize("name", ["don_weights", "w_don"])
+@pytest.mark.parametrize("don_class", [None, "g"])
+@pytest.mark.filterwarnings("ignore:w_don is deprecated")
+def test_mi_bootstrap_keeps_each_donors_weight(monkeypatch, name, don_class):
+    rng = np.random.default_rng(0)
+    don = pd.DataFrame({"x": 0.0, "g": np.tile([0, 1], 6), "w": rng.uniform(1, 2, 12)})
+    rec = pd.DataFrame({"x": np.zeros(4), "g": [0, 1, 0, 1]})
+    seen = []
+
+    def spy(*, data_don, **kwargs):
+        seen.append(kwargs[name])
+        np.testing.assert_array_equal(kwargs[name], data_don["w"])
+        return nnd_hotdeck(data_don=data_don, **kwargs)
+
+    monkeypatch.setattr(mi_matching, "nnd_hotdeck", spy)
+    kw = {name: don["w"], "don_class": don_class}
+    mi_matching.mi_nnd_hotdeck(rec, don, ["x"], m=3, seed=0, **kw)
+    assert len(seen) == 3
+    assert not np.array_equal(seen[0], seen[1])
+
+
+def test_mi_random_state_is_one_stream():
+    """An integer seeds all m matches once, not each of them alike."""
+    don, rec = pd.DataFrame({"x": np.zeros(50)}), pd.DataFrame({"x": np.zeros(30)})
+    a, b = (
+        mi_matching.mi_nnd_hotdeck(rec, don, ["x"], m=2, seed=0, random_state=1)
+        for _ in range(2)
+    )
+    for i in range(2):
+        np.testing.assert_array_equal(a[i]["noad.index"], b[i]["noad.index"])
+    stream = np.random.default_rng(1)
+    c = mi_matching.mi_nnd_hotdeck(rec, don, ["x"], m=2, seed=0, random_state=stream)
+    np.testing.assert_array_equal(a[1]["noad.index"], c[1]["noad.index"])
+
+
+def test_mi_noise_stops_on_what_it_cannot_use():
+    rec, don = pd.DataFrame({"x": [1.0]}), pd.DataFrame({"x": [0.0, 1.0]})
+    with pytest.raises(ValueError, match="doesn't use"):
+        mi_matching.mi_nnd_hotdeck(rec, don, ["x"], method="noise", don_weights=[1, 2])
+    with pytest.raises(ValueError, match="undefined"):
+        mi_matching.mi_nnd_hotdeck(rec, don, ["x"], method="noise", dist_fun="cosine")
+
+
+INT64 = st.integers(-(2**63), 2**63 - 1)
+
+
+@SETTINGS
+@given(
+    st.lists(INT64, min_size=1, max_size=6, unique=True),
+    st.lists(st.booleans(), min_size=1, max_size=8),
+    st.data(),
+)
+def test_create_fused_donates_values_unchanged(z, matched, data):
+    """Large integers survive, whether or not some recipients got no donor."""
+    n = len(z)
+    don = pd.DataFrame(
+        {
+            "z": np.array(z, dtype="int64"),
+            "flag": np.arange(n) % 2 == 0,
+            "cat": pd.Categorical([str(i) for i in range(n)]),
+            "day": pd.date_range("2020-01-01", periods=n, tz="UTC"),
+        },
+        index=pd.date_range("1999-01-01", periods=n),
+    )
+    rec = pd.DataFrame({"x": range(len(matched))})
+    picks = [data.draw(st.integers(0, n - 1)) if m else None for m in matched]
+    ids = pd.DataFrame(
+        {
+            "rec.id": rec.index,
+            "don.id": [None if p is None else don.index[p] for p in picks],
+        }
+    )
+    cols = ["z", "flag", "cat", "day"]
+    fused = create_fused(rec, don, ids, z_vars=cols, dup_x=True, match_vars=["z"])
+    for col, source in [*zip(cols, cols), ("z.don", "z")]:
+        for got, pick in zip(fused[col], picks):
+            assert pd.isna(got) if pick is None else got == don[source].iloc[pick]
+        if all(matched):
+            assert fused[col].dtype == don[source].dtype
+
+
+@pytest.mark.parametrize("label", [None, np.nan, pd.NaT, pd.NA])
+def test_create_fused_rejects_missing_labels(label):
+    ids = pd.DataFrame({"rec.id": [0], "don.id": [None]})
+    named, unnamed = pd.DataFrame({"z": [1]}), pd.DataFrame({"z": [1]}, index=[label])
+    with pytest.raises(ValueError, match="data_don's index has missing labels"):
+        create_fused(named, unnamed, ids, z_vars=["z"])
+    with pytest.raises(ValueError, match="data_rec's index has missing labels"):
+        create_fused(unnamed, named, ids, z_vars=["z"])
+
+
+def test_create_fused_accepts_tuple_labels():
+    index = pd.MultiIndex.from_tuples([("a", 1), ("b", 2)])
+    don = pd.DataFrame({"x": [0.0, 5.0], "z": [1, 2]}, index=index)
+    rec = pd.DataFrame({"x": [5.0, 0.0]}, index=index)
+    m = nnd_hotdeck(rec, don, ["x"])
+    assert create_fused(rec, don, m["mtc.ids"], z_vars=["z"])["z"].tolist() == [2, 1]

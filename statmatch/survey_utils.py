@@ -111,9 +111,10 @@ def weighted_distance(
             for j in range(n_y):
                 diff = data_x_std[i] - data_y_std[j]
                 dist_matrix[i, j] = np.sqrt(diff @ inv_cov @ diff)
-    else:
-        # Default to Euclidean
+    elif dist_fun.lower() == "euclidean":
         dist_matrix = cdist(data_x_std, data_y_std, metric="euclidean")
+    else:
+        raise ValueError(f"Unknown dist_fun {dist_fun!r}")
 
     return dist_matrix
 

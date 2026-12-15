@@ -7,7 +7,7 @@
 py-statmatch is not on PyPI. Install it from GitHub at a release tag:
 
 ```bash
-pip install "py-statmatch @ git+https://github.com/CosilicoAI/py-statmatch.git@v0.2.0"
+pip install "py-statmatch @ git+https://github.com/PolicyEngine/py-statmatch.git@v0.2.0"
 ```
 
 This project doesn't hold the `py-statmatch` name on PyPI, so don't
@@ -48,11 +48,12 @@ result = nnd_hotdeck(
 
 ## Understanding the Results
 
-The `nnd_hotdeck` function returns a dictionary with three components:
+The `nnd_hotdeck` function returns a dictionary:
 
-1. **`mtc.ids`**: A DataFrame mapping recipient IDs to donor IDs
+1. **`mtc.ids`**: A DataFrame mapping recipient index labels to donor index labels
 2. **`noad.index`**: An array of donor indices (0-based) for each recipient
 3. **`dist.rd`**: An array of distances between matched recipients and donors
+4. **`noad`**: The number of donors at the smallest distance (unconstrained matching only)
 
 ### Example: Creating a Fused Dataset
 
@@ -84,7 +85,7 @@ py-statmatch supports various distance metrics:
 - `"manhattan"`: City-block distance
 - `"mahalanobis"`: Accounts for variable correlations
 - `"minimax"`: Maximum absolute difference
-- `"cosine"`: Cosine similarity
+- `"cosine"`: Cosine distance (undefined for an all-zero record)
 
 ### Donation Classes
 
@@ -115,9 +116,11 @@ result = nnd_hotdeck(
 
 ## Handling Missing Values
 
-py-statmatch automatically handles missing values by imputing them with column means during distance calculations. This ensures matching can proceed even with incomplete data:
+`nnd_hotdeck` replaces missing matching values with column means, pooled over both data sets, and warns that it did. `rand_hotdeck` follows R instead: it leaves out donors whose distance is missing, and stops if a recipient has none left.
 
 ```python
+import numpy as np
+
 # Data with missing values
 donors_with_na = pd.DataFrame(
     {
@@ -127,7 +130,7 @@ donors_with_na = pd.DataFrame(
     }
 )
 
-# Matching will still work
+# Matching works, with a warning
 result = nnd_hotdeck(
     data_rec=recipients, data_don=donors_with_na, match_vars=["x1", "x2"]
 )
