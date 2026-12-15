@@ -6,6 +6,8 @@ import pandas as pd
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import mahalanobis
 
+from statmatch._random import RandomState, resolve_rng
+
 
 def _fact2dummy(data: pd.DataFrame, all_levels: bool = False) -> pd.DataFrame:
     """
@@ -55,6 +57,7 @@ def mixed_mtc(
     rho_yz: Optional[float] = None,
     micro: bool = False,
     constr_alg: str = "hungarian",
+    random_state: RandomState = None,
 ) -> Dict[str, Union[np.ndarray, pd.DataFrame, Dict]]:
     """
     Statistical matching via mixed methods.
@@ -89,6 +92,10 @@ def mixed_mtc(
         constrained hot deck matching.
     constr_alg : str, default="hungarian"
         Algorithm for constrained matching: "lpsolve" or "hungarian".
+    random_state : None, int, np.random.Generator or np.random.RandomState
+        Source of the residual noise drawn when ``micro=True``. ``None`` uses
+        NumPy's global generator, so ``np.random.seed`` applies (versions
+        before 0.2.0 reseeded that generator from the operating system).
 
     Returns
     -------
@@ -196,6 +203,7 @@ def mixed_mtc(
             x_rec,
             method.upper(),
             constr_alg,
+            random_state,
         )
 
     return result
@@ -444,6 +452,7 @@ def _micro_matching(
     x_rec_df: pd.DataFrame,
     method: str,
     constr_alg: str,
+    random_state: RandomState = None,
 ) -> Dict:
     """Perform micro-level matching with constrained hot deck."""
     n_A = len(y_A)
@@ -520,9 +529,9 @@ def _micro_matching(
         rSS = SS[np.ix_([pos_y, pos_z], [pos_y, pos_z])]
 
     # Add random noise
-    np.random.seed(None)  # Use different seed each time
-    z_ep = z_pred + np.random.normal(0, np.sqrt(max(0, S_zGyx)), n_A)
-    y_ep = y_pred + np.random.normal(0, np.sqrt(max(0, S_yGzx)), n_B)
+    rng = resolve_rng(random_state)
+    z_ep = z_pred + rng.normal(0, np.sqrt(max(0, S_zGyx)), n_A)
+    y_ep = y_pred + rng.normal(0, np.sqrt(max(0, S_yGzx)), n_B)
 
     # Compute Mahalanobis distances
     new_B = np.column_stack([y_ep, z_B])

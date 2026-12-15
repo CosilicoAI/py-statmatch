@@ -22,14 +22,11 @@ Thank you for your interest in contributing to py-statmatch!
 
 ## Code Style
 
-- Line length: 79 characters
-- Formatter: Black
-- Import sorter: isort
+- Formatter: Ruff, at the version that `pyproject.toml` pins
 
 Run formatting:
 ```bash
-black . -l 79
-isort .
+ruff format .
 ```
 
 ## Testing

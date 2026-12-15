@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
+from statmatch._ids import match_ids
+
 
 def rank_nnd_hotdeck(
     data_rec: pd.DataFrame,
@@ -62,9 +64,13 @@ def rank_nnd_hotdeck(
     -------
     Dict[str, Union[np.ndarray, pd.DataFrame]]
         Dictionary containing:
-        - 'mtc.ids': DataFrame with recipient (rec.id) and donor (don.id) IDs
+        - 'mtc.ids': DataFrame with recipient (rec.id) and donor (don.id)
+          index labels
+        - 'noad.index': Array of donor positions (0-based)
         - 'dist.rd': Array of distances between matched recipients and donors
-        - 'noad': Array of available donors at minimum distance for each recipient
+        - 'noad': Array of available donors at minimum distance for each
+          recipient. The i-th recipient takes tied donor ``i % noad[i]``,
+          where R draws one at random.
     """
     # Default var_don to var_rec if not specified
     if var_don is None:
@@ -160,15 +166,9 @@ def rank_nnd_hotdeck(
         )
 
     # Create results dictionary
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
-
     results = {
-        "mtc.ids": mtc_ids,
+        "mtc.ids": match_ids(data_rec, data_don, donor_indices),
+        "noad.index": donor_indices,
         "dist.rd": distances,
         "noad": noad,
     }
@@ -283,20 +283,15 @@ def _rank_nnd_match(
         min_distances = np.min(dist_matrix, axis=1)
         distances = min_distances
 
-        # Count donors at minimum distance
-        noad = np.sum(np.isclose(dist_matrix, min_distances[:, np.newaxis]), axis=1)
+        # Donors at exactly the minimum distance, as in R
+        is_min = dist_matrix == min_distances[:, np.newaxis]
+        noad = is_min.sum(axis=1)
 
-        # Find donor indices - when multiple donors at same distance,
-        # select one randomly (matching R behavior)
+        # Among tied donors R draws one at random; here the i-th recipient
+        # takes tied donor i modulo their number, so results are reproducible.
         donor_indices = np.zeros(n_rec, dtype=int)
         for i in range(n_rec):
-            candidates = np.where(np.isclose(dist_matrix[i], min_distances[i]))[0]
-            if len(candidates) == 1:
-                donor_indices[i] = candidates[0]
-            else:
-                # Random selection among tied donors
-                # Use a deterministic approach based on recipient index
-                # to ensure reproducibility
-                donor_indices[i] = candidates[i % len(candidates)]
+            candidates = np.flatnonzero(is_min[i])
+            donor_indices[i] = candidates[i % len(candidates)]
 
     return donor_indices, distances, noad

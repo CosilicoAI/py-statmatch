@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +30,7 @@ jobs:
       - name: Install yaml-changelog and build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install yaml-changelog build setuptools wheel
+          python -m pip install yaml-changelog pyyaml
       
       - name: Check for changelog entry
         id: check_changelog
@@ -50,7 +49,7 @@ jobs:
           build-changelog changelog.yaml --output changelog.yaml --append-file changelog_entry.yaml --update-last-date
           
           # Get new version
-          NEW_VERSION=$(python -c "import re; content=open('changelog.yaml').read(); match=re.search(r'version: ([\d.]+)', content); print(match.group(1) if match else '0.1.0')")
+          NEW_VERSION=$(python .github/workflows/changelog_version.py changelog.yaml)
           
           echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
           
@@ -77,23 +76,7 @@ jobs:
         run: |
           git tag "v${{ steps.version.outputs.new_version }}"
           git push origin "v${{ steps.version.outputs.new_version }}"
-      
-      - name: Build package
-        if: steps.check_changelog.outputs.has_changelog == 'true'
-        run: python -m build
-      
-      - name: Publish to PyPI
-        id: publish
-        if: steps.check_changelog.outputs.has_changelog == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          skip-existing: true
-        continue-on-error: true
-      
-      - name: Report PyPI publishing status
-        if: steps.check_changelog.outputs.has_changelog == 'true'
-        run: |
-          if [ "${{ steps.publish.outcome }}" == "failure" ]; then
-            echo "::warning::PyPI publishing failed. Please check if PYPI_API_TOKEN secret is configured or manually publish using the 'Publish to PyPI (Manual)' workflow."
-          fi
+
+      # Publishing to PyPI is manual only (publish-manual.yaml, run by a
+      # maintainer). A merge to main bumps the version and tags it; it does
+      # not publish.

@@ -5,6 +5,10 @@ import numpy as np
 import pandas as pd
 from scipy.spatial.distance import cdist
 
+from statmatch._ids import match_ids
+from statmatch._random import RandomState, resolve_rng
+from statmatch.nnd_hotdeck import _METRICS, _distance_matrix, _smallest_distances
+
 
 def rand_hotdeck(
     data_rec: pd.DataFrame,
@@ -16,6 +20,7 @@ def rand_hotdeck(
     k: Optional[Union[int, float]] = None,
     weight_don: Optional[str] = None,
     keep_t: bool = False,
+    random_state: RandomState = None,
 ) -> Dict[str, Union[np.ndarray, pd.DataFrame]]:
     """
     Implement the Random Distance Hot Deck (RANDwNND.hotdeck) method.
@@ -37,7 +42,9 @@ def rand_hotdeck(
         constrained within the same class.
     dist_fun : str, default="manhattan"
         Distance function to use. Options: "euclidean", "manhattan",
-        "mahalanobis", "minimax", "gower".
+        "mahalanobis", "minimax" (or "chebyshev"), "cosine", "gower". A donor
+        whose distance is undefined (NaN, from a missing matching value) is
+        left out; a recipient with no defined distance is an error.
     cut_don : str, default="rot"
         Method for selecting donor subset:
         - "rot": Use ceil(sqrt(n_donors)) closest donors
@@ -52,12 +59,17 @@ def rand_hotdeck(
         with probability proportional to their weights.
     keep_t : bool, default=False
         If True, print information about donation class processing.
+    random_state : None, int, np.random.Generator or np.random.RandomState
+        Source of randomness for the draws. ``None`` uses NumPy's global
+        generator, so ``np.random.seed`` applies.
 
     Returns
     -------
     Dict[str, Union[np.ndarray, pd.DataFrame]]
         Dictionary containing:
-        - 'mtc.ids': DataFrame with recipient and donor IDs
+        - 'mtc.ids': DataFrame with recipient and donor index labels
+          (``don.id`` is missing where no donor was available)
+        - 'noad.index': Array of donor positions (0-based; -1 if none)
         - 'sum.dist': DataFrame with distance summary statistics
         - 'noad': Array with number of available donors for each recipient
     """
@@ -65,6 +77,13 @@ def rand_hotdeck(
     valid_cut_don = ["rot", "span", "exact", "min", "k.dist"]
     if cut_don not in valid_cut_don:
         raise ValueError(f"Invalid cut_don '{cut_don}'. Must be one of {valid_cut_don}")
+
+    # Validate dist_fun parameter
+    valid_dist_fun = [*_METRICS, "gower"]
+    if dist_fun.lower() not in valid_dist_fun:
+        raise ValueError(
+            f"Invalid dist_fun '{dist_fun}'. Must be one of {valid_dist_fun}"
+        )
 
     # Validate k parameter for methods that require it
     if cut_don in ["span", "exact", "k.dist"] and k is None:
@@ -93,13 +112,14 @@ def rand_hotdeck(
 
     n_rec = len(data_rec)
     n_don = len(data_don)
+    rng = resolve_rng(random_state)
 
     # Handle donation classes
     if don_class is None:
         # No donation classes - process all together
         if match_vars is None:
             # Random selection without matching
-            return _random_selection(data_rec, data_don, weight_don, n_rec, n_don)
+            return _random_selection(data_rec, data_don, weight_don, n_rec, n_don, rng)
         else:
             # Distance-based matching
             return _rand_nnd_match(
@@ -110,6 +130,7 @@ def rand_hotdeck(
                 cut_don,
                 k,
                 weight_don,
+                rng,
             )
     else:
         # Process by donation class
@@ -123,6 +144,7 @@ def rand_hotdeck(
             k,
             weight_don,
             keep_t,
+            rng,
         )
 
 
@@ -132,26 +154,21 @@ def _random_selection(
     weight_don: Optional[str],
     n_rec: int,
     n_don: int,
+    rng,
 ) -> Dict:
     """Random selection of donors without distance calculation."""
     if weight_don is None:
         # Equal probability selection
-        donor_indices = np.random.choice(n_don, size=n_rec, replace=True)
+        donor_indices = rng.choice(n_don, size=n_rec, replace=True)
     else:
         # Weighted selection
         weights = data_don[weight_don].values
         probs = weights / weights.sum()
-        donor_indices = np.random.choice(n_don, size=n_rec, replace=True, p=probs)
-
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+        donor_indices = rng.choice(n_don, size=n_rec, replace=True, p=probs)
 
     return {
-        "mtc.ids": mtc_ids,
+        "mtc.ids": match_ids(data_rec, data_don, donor_indices),
+        "noad.index": donor_indices,
         "sum.dist": None,
         "noad": np.full(n_rec, n_don),
     }
@@ -165,6 +182,7 @@ def _rand_nnd_match(
     cut_don: str,
     k: Optional[Union[int, float]],
     weight_don: Optional[str],
+    rng,
 ) -> Dict:
     """Perform random distance-based matching."""
     n_rec = len(data_rec)
@@ -176,6 +194,7 @@ def _rand_nnd_match(
 
     # Compute distance matrix
     dist_matrix = _compute_distances(rec_data, don_data, dist_fun)
+    _smallest_distances(dist_matrix)  # raises if a recipient has no distance
 
     # Get weights
     if weight_don is None:
@@ -214,21 +233,16 @@ def _rand_nnd_match(
         else:
             # Random selection from subset (possibly weighted)
             probs = subset_weights / subset_weights.sum()
-            choice_idx = np.random.choice(len(subset_indices), p=probs)
+            choice_idx = rng.choice(len(subset_indices), p=probs)
             donor_indices[i] = subset_indices[choice_idx]
             dist_rd[i] = subset_distances[choice_idx]
 
-        min_dist[i] = np.min(distances)
-        max_dist[i] = np.max(distances)
-        sd_dist[i] = np.std(distances)
+        min_dist[i] = np.nanmin(distances)
+        max_dist[i] = np.nanmax(distances)
+        sd_dist[i] = np.nanstd(distances)
         cut_dist[i] = cut_d
 
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+    mtc_ids = match_ids(data_rec, data_don, donor_indices)
 
     sum_dist = pd.DataFrame(
         {
@@ -242,6 +256,7 @@ def _rand_nnd_match(
 
     return {
         "mtc.ids": mtc_ids,
+        "noad.index": donor_indices,
         "sum.dist": sum_dist,
         "noad": noad,
     }
@@ -257,6 +272,7 @@ def _process_by_class(
     k: Optional[Union[int, float]],
     weight_don: Optional[str],
     keep_t: bool,
+    rng,
 ) -> Dict:
     """Process matching by donation class."""
     n_rec = len(data_rec)
@@ -300,13 +316,11 @@ def _process_by_class(
         if match_vars is None:
             # Random selection within class
             if weight_don is None:
-                local_indices = np.random.choice(
-                    n_don_cls, size=n_rec_cls, replace=True
-                )
+                local_indices = rng.choice(n_don_cls, size=n_rec_cls, replace=True)
             else:
                 weights = don_subset[weight_don].values
                 probs = weights / weights.sum()
-                local_indices = np.random.choice(
+                local_indices = rng.choice(
                     n_don_cls, size=n_rec_cls, replace=True, p=probs
                 )
 
@@ -319,6 +333,7 @@ def _process_by_class(
             don_data = don_subset[match_vars].values.astype(float)
 
             dist_matrix = _compute_distances(rec_data, don_data, dist_fun)
+            _smallest_distances(dist_matrix)
 
             if weight_don is None:
                 weights = np.ones(n_don_cls)
@@ -335,9 +350,9 @@ def _process_by_class(
                 )
 
                 noad[rec_i] = len(subset_indices)
-                min_dist[rec_i] = np.min(distances)
-                max_dist[rec_i] = np.max(distances)
-                sd_dist[rec_i] = np.std(distances)
+                min_dist[rec_i] = np.nanmin(distances)
+                max_dist[rec_i] = np.nanmax(distances)
+                sd_dist[rec_i] = np.nanstd(distances)
                 cut_dist[rec_i] = cut_d
 
                 if noad[rec_i] == 0:
@@ -348,16 +363,11 @@ def _process_by_class(
                     dist_rd[rec_i] = subset_distances[0]
                 else:
                     probs = subset_weights / subset_weights.sum()
-                    choice_idx = np.random.choice(len(subset_indices), p=probs)
+                    choice_idx = rng.choice(len(subset_indices), p=probs)
                     donor_indices[rec_i] = don_idx[subset_indices[choice_idx]]
                     dist_rd[rec_i] = subset_distances[choice_idx]
 
-    mtc_ids = pd.DataFrame(
-        {
-            "rec.id": np.arange(n_rec),
-            "don.id": donor_indices,
-        }
-    )
+    mtc_ids = match_ids(data_rec, data_don, donor_indices)
 
     if match_vars is None:
         sum_dist = None
@@ -374,6 +384,7 @@ def _process_by_class(
 
     return {
         "mtc.ids": mtc_ids,
+        "noad.index": donor_indices,
         "sum.dist": sum_dist,
         "noad": noad,
     }
@@ -385,32 +396,15 @@ def _compute_distances(
     dist_fun: str,
 ) -> np.ndarray:
     """Compute distance matrix between recipients and donors."""
-    dist_fun_lower = dist_fun.lower()
-
-    if dist_fun_lower == "manhattan":
-        return cdist(rec_data, don_data, metric="cityblock")
-    elif dist_fun_lower == "euclidean":
-        return cdist(rec_data, don_data, metric="euclidean")
-    elif dist_fun_lower == "minimax":
-        return cdist(rec_data, don_data, metric="chebyshev")
-    elif dist_fun_lower == "mahalanobis":
-        combined_data = np.vstack([rec_data, don_data])
-        cov_matrix = np.cov(combined_data.T)
-        cov_matrix += np.eye(cov_matrix.shape[0]) * 1e-6
-        inv_cov = np.linalg.inv(cov_matrix)
-        return cdist(rec_data, don_data, metric="mahalanobis", VI=inv_cov)
-    elif dist_fun_lower == "gower":
-        # Simplified Gower distance for numeric data
-        # Normalize each variable to [0, 1] range
-        combined = np.vstack([rec_data, don_data])
-        ranges = np.ptp(combined, axis=0)
-        ranges[ranges == 0] = 1  # Avoid division by zero
-        rec_norm = rec_data / ranges
-        don_norm = don_data / ranges
-        return cdist(rec_norm, don_norm, metric="cityblock") / rec_data.shape[1]
-    else:
-        # Default to Euclidean
-        return cdist(rec_data, don_data, metric="euclidean")
+    if dist_fun.lower() != "gower":
+        return _distance_matrix(rec_data, don_data, dist_fun)
+    # Simplified Gower distance for numeric data
+    # Normalize each variable to [0, 1] range
+    ranges = np.ptp(np.vstack([rec_data, don_data]), axis=0)
+    ranges[ranges == 0] = 1  # Avoid division by zero
+    rec_norm = rec_data / ranges
+    don_norm = don_data / ranges
+    return cdist(rec_norm, don_norm, metric="cityblock") / rec_data.shape[1]
 
 
 def _get_effective_k(
@@ -440,30 +434,18 @@ def _get_donor_subset(
     effective_k: int,
 ) -> tuple:
     """Get subset of closest donors based on cut_don method."""
-    n_don = len(distances)
-
     if cut_don == "min":
         # Only donors with minimum distance
-        min_d = np.min(distances)
-        mask = distances == min_d
-        subset_indices = np.where(mask)[0]
-        subset_distances = distances[mask]
-        subset_weights = weights[mask]
-        cut_d = min_d
+        cut_d = np.nanmin(distances)
+        subset_indices = np.flatnonzero(distances == cut_d)
     elif cut_don == "k.dist":
         # Donors within distance k
-        mask = distances <= k
-        subset_indices = np.where(mask)[0]
-        subset_distances = distances[mask]
-        subset_weights = weights[mask]
         cut_d = k
+        subset_indices = np.flatnonzero(distances <= k)
     else:
-        # Get k closest donors
-        actual_k = min(effective_k, n_don)
-        sorted_indices = np.argsort(distances)[:actual_k]
-        subset_indices = sorted_indices
-        subset_distances = distances[sorted_indices]
-        subset_weights = weights[sorted_indices]
-        cut_d = distances[sorted_indices[-1]] if len(sorted_indices) > 0 else 0
+        # The closest donors, leaving out undefined distances (sorted last)
+        n_defined = np.count_nonzero(~np.isnan(distances))
+        subset_indices = np.argsort(distances)[: min(effective_k, n_defined)]
+        cut_d = distances[subset_indices[-1]] if len(subset_indices) > 0 else 0
 
-    return subset_indices, subset_distances, subset_weights, cut_d
+    return subset_indices, distances[subset_indices], weights[subset_indices], cut_d

@@ -17,7 +17,7 @@ try:
     base_r = importr("base")
     stats_r = importr("stats")
     R_AVAILABLE = True
-except ImportError:
+except Exception:  # rpy2 missing, or present but unable to load R
     R_AVAILABLE = False
 
 

@@ -254,8 +254,7 @@ def _compute_cost_matrix(
     elif dist_fun.lower() == "euclidean":
         return cdist(rec_data, don_data, metric="euclidean")
     else:
-        # Default to Euclidean
-        return cdist(rec_data, don_data, metric="euclidean")
+        raise ValueError(f"Unknown dist_fun {dist_fun!r}")
 
 
 def _solve_emd(

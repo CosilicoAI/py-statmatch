@@ -17,7 +17,7 @@ try:
     # Import StatMatch
     statmatch_r = importr("StatMatch")
     R_AVAILABLE = True
-except ImportError:
+except Exception:  # rpy2 missing, or present but unable to load R
     R_AVAILABLE = False
 
 
@@ -231,12 +231,13 @@ class TestNNDHotdeck:
             {"x1": [1.5, np.nan, 3.5], "x2": [3.0, 5.0, np.nan]}
         )
 
-        result = nnd_hotdeck(
-            data_rec=recipient_data,
-            data_don=donor_data,
-            match_vars=["x1", "x2"],
-            dist_fun="euclidean",
-        )
+        with pytest.warns(UserWarning, match="Missing values"):
+            result = nnd_hotdeck(
+                data_rec=recipient_data,
+                data_don=donor_data,
+                match_vars=["x1", "x2"],
+                dist_fun="euclidean",
+            )
 
         # Check that result has correct shape despite missing values
         assert len(result["dist.rd"]) == len(recipient_data)

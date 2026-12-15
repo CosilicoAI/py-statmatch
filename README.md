@@ -9,7 +9,7 @@ Python implementation of R's StatMatch package for statistical matching and data
 ## Features
 
 ### Core R StatMatch Functions (21 functions)
-All functions produce **identical results** to R's StatMatch package.
+The core functions follow R's StatMatch. [Differences from R](docs/methodology.md#differences-from-rs-statmatch) lists where they don't. CI checks the hot decks against recorded StatMatch output. The other functions' comparisons with R don't run in CI.
 
 - **Hot Deck Matching**
   - `nnd_hotdeck`: Nearest Neighbor Distance Hot Deck
@@ -36,6 +36,11 @@ All functions produce **identical results** to R's StatMatch package.
   - `mixed_mtc`, `sel_mtc_by_unc`
 
 ### Advanced Methods (Beyond R)
+
+Import the diagnostics and survey-weight functions from `statmatch`, and the
+others from their modules: `statmatch.mi_matching`,
+`statmatch.propensity_matching`, `statmatch.ot_matching`,
+`statmatch.bayesian_matching` and `statmatch.embedding_distance`.
 
 - **Multiple Imputation** (`mi_nnd_hotdeck`, `combine_mi_estimates`)
   - Generate m imputed datasets with proper uncertainty quantification
@@ -67,9 +72,19 @@ All functions produce **identical results** to R's StatMatch package.
 
 ## Installation
 
+py-statmatch is not on PyPI. Install it from GitHub at a release tag:
+
 ```bash
-pip install py-statmatch
+pip install "py-statmatch @ git+https://github.com/PolicyEngine/py-statmatch.git@v0.2.0"
 ```
+
+This project doesn't hold the `py-statmatch` name on PyPI, so don't
+`pip install py-statmatch`: it would install whatever someone else publishes
+under that name.
+
+The baseline that the imputation paper (PolicyEngine/imputation-paper) pins is
+tag `imputation-paper-baseline` (commit 094a242). It is 0.1.0 with a
+packaging fix.
 
 For development:
 ```bash
@@ -87,71 +102,60 @@ import pandas as pd
 from statmatch import nnd_hotdeck, create_fused
 
 # Donor dataset (has X and Y variables)
-donors = pd.DataFrame({
-    'age': [25, 30, 35, 40, 45],
-    'income': [30000, 45000, 55000, 65000, 80000],
-    'satisfaction': [7, 8, 6, 9, 8]  # Variable to donate
-})
+donors = pd.DataFrame(
+    {
+        "age": [25, 30, 35, 40, 45],
+        "income": [30000, 45000, 55000, 65000, 80000],
+        "satisfaction": [7, 8, 6, 9, 8],  # Variable to donate
+    }
+)
 
 # Recipient dataset (has X but missing Y)
-recipients = pd.DataFrame({
-    'age': [28, 33, 42],
-    'income': [35000, 50000, 70000]
-})
+recipients = pd.DataFrame({"age": [28, 33, 42], "income": [35000, 50000, 70000]})
 
 # Perform matching
-result = nnd_hotdeck(
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income']
-)
+result = nnd_hotdeck(data_rec=recipients, data_don=donors, match_vars=["age", "income"])
 
 # Create fused dataset
 fused = create_fused(
     data_rec=recipients,
     data_don=donors,
-    mtc_ids=result['mtc.ids'],
-    z_vars=['satisfaction']
+    mtc_ids=result["mtc.ids"],
+    z_vars=["satisfaction"],
 )
 ```
 
 ### Multiple Imputation (Proper Uncertainty)
 
 ```python
-from statmatch import mi_nnd_hotdeck, mi_create_fused, mi_summary
+from statmatch.mi_matching import mi_create_fused, mi_nnd_hotdeck, mi_summary
 
 # Generate 5 imputed datasets
 mi_results = mi_nnd_hotdeck(
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income'],
-    m=5
+    data_rec=recipients, data_don=donors, match_vars=["age", "income"], m=5
 )
 
 # Create fused datasets
 fused_datasets = mi_create_fused(
-    data_rec=recipients,
-    data_don=donors,
-    mi_results=mi_results,
-    z_vars=['satisfaction']
+    data_rec=recipients, data_don=donors, mi_results=mi_results, z_vars=["satisfaction"]
 )
 
 # Get summary with confidence intervals
-summary = mi_summary(fused_datasets, 'satisfaction')
+summary = mi_summary(fused_datasets, "satisfaction")
 print(summary)  # estimate, std_error, ci_lower, ci_upper
 ```
 
 ### ML Propensity Matching
 
 ```python
-from statmatch import propensity_hotdeck
+from statmatch.propensity_matching import propensity_hotdeck
 
 result = propensity_hotdeck(
     data_rec=recipients,
     data_don=donors,
-    match_vars=['age', 'income'],
-    estimator='gbm',  # or 'random_forest', 'neural_net', 'logistic'
-    caliper=0.1       # optional: max propensity score distance
+    match_vars=["age", "income"],
+    estimator="gbm",  # or 'random_forest', 'neural_net', 'logistic'
+    caliper=0.1,  # optional: max propensity score distance
 )
 ```
 
@@ -161,17 +165,14 @@ result = propensity_hotdeck(
 from statmatch import match_diagnostics
 
 diag = match_diagnostics(
-    result=result,
-    data_rec=recipients,
-    data_don=donors,
-    match_vars=['age', 'income']
+    result=result, data_rec=recipients, data_don=donors, match_vars=["age", "income"]
 )
 
 # View balance table
 print(diag.balance_table())
 
 # Generate HTML report
-diag.to_html('match_report.html')
+diag.to_html("match_report.html")
 
 # Love plot visualization
 diag.love_plot()
@@ -194,7 +195,7 @@ pytest --cov=statmatch
 pytest -k "against_r" -v
 
 # Format code
-black . -l 79
+ruff format .
 ```
 
 ## License

@@ -34,7 +34,7 @@ jobs:
           source .venv/bin/activate
           # Install without rpy2 for CI tests
           uv pip install -e .
-          uv pip install pytest pytest-cov ruff mypy jupyter-book yaml-changelog build setuptools wheel codecov
+          uv pip install pytest pytest-cov hypothesis ruff mypy jupyter-book yaml-changelog build setuptools wheel codecov
       
       - name: Install package with dev dependencies (Windows)
         if: runner.os == 'Windows'
@@ -44,7 +44,7 @@ jobs:
           call .venv\Scripts\activate
           REM Install without rpy2 for CI tests
           uv pip install -e .
-          uv pip install pytest pytest-cov ruff mypy jupyter-book yaml-changelog build setuptools wheel codecov
+          uv pip install pytest pytest-cov hypothesis ruff mypy jupyter-book yaml-changelog build setuptools wheel codecov
       
       - name: Run tests (Unix)
         if: runner.os != 'Windows'
