@@ -12,6 +12,7 @@
 - Constrained matching reaches the least total distance. Weights only choose
   among the assignments that reach it.
 - A donor at an undefined distance is never chosen.
+- Mahalanobis matching doesn't depend on the variables' units.
 - ``mtc.ids`` holds index labels, so ``create_fused`` gives the same answer
   whatever the index.
 - ``create_fused`` donates every value unchanged, and unmatched recipients
@@ -31,6 +32,7 @@ from scipy.spatial.distance import cdist
 
 from statmatch import create_fused, nnd_hotdeck, rand_hotdeck
 from statmatch import mi_matching
+from statmatch.bayesian_matching import bayesian_match
 from statmatch.ot_matching import ot_hotdeck
 from statmatch.rank_hotdeck import rank_nnd_hotdeck
 from statmatch.survey_utils import weighted_distance
@@ -387,6 +389,30 @@ def test_undefined_distances_are_never_chosen(data, tie_break, constrained):
     np.testing.assert_allclose(out["dist.rd"], np.nanmin(dist, axis=1), atol=1e-15)
 
 
+@pytest.mark.parametrize("units", [1e-9, 1e-4, 1.0, 1e6])
+@pytest.mark.parametrize("match", [nnd_hotdeck, rand_hotdeck])
+def test_mahalanobis_ignores_units_and_constant_variables(units, match):
+    rng = np.random.default_rng(0)
+    rec, don = (
+        pd.DataFrame(rng.normal(size=(40, 2)), columns=["x", "y"]) for _ in "ab"
+    )
+    kw = dict(dist_fun="mahalanobis", random_state=0)
+    base = match(rec, don, ["x", "y"], **kw)
+    scaled = [f.assign(y=f["y"] * units, same=0.1) for f in (rec, don)]
+    out = match(*scaled, ["x", "y", "same"], **kw)
+    np.testing.assert_array_equal(out["noad.index"], base["noad.index"])
+
+
+def test_mahalanobis_gives_collinear_records_a_distance():
+    """Rounding can take a zero squared distance just below zero."""
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=200)
+    data = pd.DataFrame({"x": x, "y": 3 * x, "z": x / 7})
+    out = nnd_hotdeck(data, data, ["x", "y", "z"], dist_fun="mahalanobis")
+    np.testing.assert_array_equal(out["noad.index"], np.arange(200))
+    np.testing.assert_allclose(out["dist.rd"], 0, atol=1e-7)
+
+
 def test_constrained_matching_stops_when_defined_distances_run_out():
     rec = pd.DataFrame({"x": [1.0, 2.0]})
     don = pd.DataFrame({"x": [0.0, 1.0]})  # cosine is undefined for donor 0
@@ -429,6 +455,7 @@ def test_options_are_checked_not_replaced():
         lambda: ot_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
         lambda: weighted_distance(x_rec, x_don, [1], [1, 1], dist_fun="euclidian"),
         lambda: mi_matching.mi_nnd_hotdeck(x_rec, x_don, ["x"], dist_fun="euclidian"),
+        lambda: bayesian_match(x_rec, x_don, ["x"], ["x"], dist_fun="euclidian"),
     ):
         with pytest.raises(ValueError, match="dist_fun"):
             match()

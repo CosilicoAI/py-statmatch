@@ -316,13 +316,32 @@ def _distance_matrix(rec_data, don_data, dist_fun) -> np.ndarray:
     if name not in _METRICS:
         raise ValueError(f"dist_fun must be one of {tuple(_METRICS)}, got {dist_fun!r}")
     if name == "mahalanobis":
-        combined_data = np.vstack([rec_data, don_data])
-        cov_matrix = np.atleast_2d(np.cov(combined_data.T))
-        # Add small value to diagonal for numerical stability
-        cov_matrix += np.eye(cov_matrix.shape[0]) * 1e-6
-        inv_cov = np.linalg.inv(cov_matrix)
-        return cdist(rec_data, don_data, metric="mahalanobis", VI=inv_cov)
+        inv_cov = _inverse_covariance(np.vstack([rec_data, don_data]))
+        dist = cdist(rec_data, don_data, metric="mahalanobis", VI=inv_cov)
+        # Between complete records, NaN is a square rounded to just below zero.
+        complete = np.logical_and.outer(
+            np.isfinite(rec_data).all(axis=1), np.isfinite(don_data).all(axis=1)
+        )
+        dist[complete & np.isnan(dist) & np.isfinite(inv_cov).all()] = 0
+        return dist
     return cdist(rec_data, don_data, metric=_METRICS[name])
+
+
+def _inverse_covariance(data) -> np.ndarray:
+    """
+    Inverse covariance matrix of the columns of ``data``.
+
+    Inverts the correlation matrix and scales back, so a variable's units don't
+    matter. Constant and collinear variables, where R stops, get the
+    pseudo-inverse: they add nothing to distances between records in ``data``.
+    """
+    cov = np.atleast_2d(np.cov(data.T))
+    if not np.isfinite(cov).all():
+        return np.full_like(cov, np.nan)
+    sd = np.sqrt(np.diag(cov))
+    sd[np.ptp(data, axis=0) == 0] = 1
+    scale = np.outer(sd, sd)
+    return np.linalg.pinv(cov / scale, rcond=1e-12, hermitian=True) / scale
 
 
 def _smallest_distances(dist_matrix) -> np.ndarray:

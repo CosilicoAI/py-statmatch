@@ -5,11 +5,12 @@
     - random_state arguments for rand_hotdeck and mixed_mtc.
     - Property-based tests of the hot-deck invariants, and a fixture test that tie_break="first", standardize="if_weighted" reproduces commit 094a242 (tag imputation-paper-baseline), apart from the exceptions listed in the methodology docs.
     - A test that the README and docs examples import real names and pass real arguments.
+    - A test of the hot decks against recorded output from R's StatMatch 1.4.3, which runs without R.
     changed:
     - nnd_hotdeck draws at random among donors at the same smallest distance, as R's NND.hotdeck does (weighted by don_weights when given), instead of taking the first.
     - nnd_hotdeck no longer standardizes the matching variables only when weights vary; it standardizes when asked (standardize=True), and by default matches on the variables as given, as R's StatMatch does.
     - rand_hotdeck and rank_nnd_hotdeck return index labels in mtc.ids, as nnd_hotdeck and R do, plus a noad.index array of donor positions.
-    - Unknown dist_fun or constr_alg values, empty match_vars, and donor or recipient weights that are negative or not finite raise ValueError instead of falling back silently.
+    - Unknown dist_fun or constr_alg values (dist_fun in every function that takes it), empty match_vars, and donor or recipient weights that are negative or not finite raise ValueError instead of falling back silently.
     - create_fused returns integer and boolean variables as nullable types when some recipients have no donor, instead of converting them to float or object.
     - Python 3.11 or later is required.
     - Merging to main no longer publishes to PyPI; publishing is manual.
@@ -24,6 +25,7 @@
     - Constrained matching uses don_weights only to choose among assignments with the least total distance; a weight can no longer buy a worse match.
     - nnd_hotdeck and rand_hotdeck never choose a donor at an undefined (NaN) distance, and raise when a recipient has no other.
     - rand_hotdeck supports cosine and Chebyshev distance, and Mahalanobis distance on one variable.
+    - Mahalanobis distance in nnd_hotdeck, rand_hotdeck and bayesian_match no longer adds 1e-6 to each variance, which changed matches when a variable's units were small; it now equals R's.
     - rank_nnd_hotdeck counts only donors at exactly the smallest distance as tied.
     - mi_nnd_hotdeck's bootstrap resamples donor weights along with the donors, and an integer random_state no longer repeats the same draws in every imputation.
     - mi_nnd_hotdeck's noise method raises on nnd_hotdeck arguments it would ignore.

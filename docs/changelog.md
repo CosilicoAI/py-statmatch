@@ -43,5 +43,6 @@ All notable changes to py-statmatch are documented here.
 
 ### Notes
 
-- All 21 functions produce results identical to R's StatMatch package
+- The 21 functions follow R's StatMatch package. This entry used to say that
+  their results were identical to R's, which had not been verified
 - Test suite includes R comparison tests (requires rpy2)

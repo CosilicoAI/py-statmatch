@@ -9,7 +9,7 @@ Python implementation of R's StatMatch package for statistical matching and data
 ## Features
 
 ### Core R StatMatch Functions (21 functions)
-The core functions follow R's StatMatch. [Differences from R](docs/methodology.md#differences-from-rs-statmatch) lists where they don't. The R comparison tests don't run in CI.
+The core functions follow R's StatMatch. [Differences from R](docs/methodology.md#differences-from-rs-statmatch) lists where they don't. CI checks the hot decks against recorded StatMatch output. The other functions' comparisons with R don't run in CI.
 
 - **Hot Deck Matching**
   - `nnd_hotdeck`: Nearest Neighbor Distance Hot Deck

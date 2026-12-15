@@ -80,5 +80,5 @@ Tests with `@pytest.mark.skipif(not R_AVAILABLE, ...)` are skipped if R is not a
 - R returns results grouped by donation class; Python returns results in original recipient order.
 - `nnd_hotdeck` draws at random among tied donors by default, as R does. `tie_break="first"` takes the lowest index, as 0.1.0 did.
 - `standardize="if_weighted"` reproduces 0.1.0's scaling. PolicyEngine/imputation-paper pins 0.1.0 at tag `imputation-paper-baseline` (094a242). Keep `tests/test_nnd_hotdeck_legacy.py` passing.
-- The R comparison tests don't run in CI and need fixing before they can confirm parity.
+- `tests/test_r_parity.py` checks the hot decks against recorded StatMatch 1.4.3 output, in CI and without R. The rpy2 tests (`*against_r*`) don't run in CI, and need fixing before they can confirm parity for the other functions.
 - A merge to main bumps the version and tags it. It never publishes to PyPI, which is manual.

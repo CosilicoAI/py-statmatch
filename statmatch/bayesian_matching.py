@@ -8,8 +8,9 @@ and tests for the Conditional Independence Assumption (CIA).
 from typing import Dict, List, Optional, Union
 import numpy as np
 import pandas as pd
-from scipy.spatial.distance import cdist
 from scipy.stats import pearsonr
+
+from statmatch.nnd_hotdeck import _distance_matrix
 
 
 def bayesian_match(
@@ -96,7 +97,7 @@ def bayesian_match(
     don_data = data_don[match_vars].values.astype(float)
 
     # Compute distance matrix
-    dist_matrix = _compute_distances(rec_data, don_data, dist_fun)
+    dist_matrix = _distance_matrix(rec_data, don_data, dist_fun)
 
     # Compute donor weights based on prior
     weights = _compute_donor_weights(dist_matrix, prior, k_neighbors)
@@ -307,36 +308,6 @@ def cia_posterior_test(
             cia_holds_count += 1
 
     return cia_holds_count / n_samples
-
-
-def _compute_distances(
-    rec_data: np.ndarray,
-    don_data: np.ndarray,
-    dist_fun: str,
-) -> np.ndarray:
-    """Compute distance matrix between recipients and donors."""
-    if dist_fun.lower() == "manhattan":
-        return cdist(rec_data, don_data, metric="cityblock")
-    elif dist_fun.lower() in ["euclidean", "chebyshev", "cosine"]:
-        return cdist(rec_data, don_data, metric=dist_fun.lower())
-    elif dist_fun.lower() == "mahalanobis":
-        combined = np.vstack([rec_data, don_data])
-        cov = np.cov(combined.T)
-        cov += np.eye(cov.shape[0]) * 1e-6
-        inv_cov = np.linalg.inv(cov)
-
-        n_rec = rec_data.shape[0]
-        n_don = don_data.shape[0]
-        dist_matrix = np.zeros((n_rec, n_don))
-
-        for i in range(n_rec):
-            for j in range(n_don):
-                diff = rec_data[i] - don_data[j]
-                dist_matrix[i, j] = np.sqrt(diff @ inv_cov @ diff)
-
-        return dist_matrix
-    else:
-        return cdist(rec_data, don_data, metric="euclidean")
 
 
 def _compute_donor_weights(

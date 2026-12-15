@@ -44,7 +44,7 @@ def rand_hotdeck(
         Distance function to use. Options: "euclidean", "manhattan",
         "mahalanobis", "minimax" (or "chebyshev"), "cosine", "gower". A donor
         whose distance is undefined (NaN, from a missing matching value) is
-        left out, as in R; a recipient with no defined distance is an error.
+        left out; a recipient with no defined distance is an error.
     cut_don : str, default="rot"
         Method for selecting donor subset:
         - "rot": Use ceil(sqrt(n_donors)) closest donors

@@ -116,7 +116,7 @@ result = nnd_hotdeck(
 
 ## Handling Missing Values
 
-`nnd_hotdeck` replaces missing matching values with column means, pooled over both data sets, and warns that it did. `rand_hotdeck` follows R instead: it leaves out donors whose distance is missing, and stops if a recipient has none left.
+`nnd_hotdeck` replaces missing matching values with column means, pooled over both data sets, and warns that it did. `rand_hotdeck` instead leaves out donors that have a missing matching value, and stops if a recipient has none left.
 
 ```python
 import numpy as np

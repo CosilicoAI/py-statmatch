@@ -393,15 +393,11 @@ result = p_bayes(
 
 The core functions follow R's StatMatch, except where
 [Methodology](methodology.md#differences-from-rs-statmatch) lists a
-difference. The comparison tests, which don't run in CI, check that:
+difference. CI compares the hot decks with recorded StatMatch 1.4.3 output. The
+other functions have comparison tests that need R, its `StatMatch` package and
+`rpy2`. CI doesn't run those, and about half failed when last run locally; see
+[Methodology](methodology.md#r-validation-approach).
 
-- Distances match to 1e-10 tolerance
-- Matched donors are identical, or tied at distances equal to a relative 1e-5
-- Frechet bounds match within floating-point precision
-
-Run R comparison tests with:
 ```bash
 pytest tests/ -k "against_r" -v
 ```
-
-Requires `rpy2` and R's `StatMatch` package installed.
